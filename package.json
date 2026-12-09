@@ -82,7 +82,7 @@
     "@vue-flow/node-resizer": "1.5.1",
     "@vue-flow/node-toolbar": "1.1.1",
     "axios": "1.21.1",
-    "chart.js": "4.6.2",
+    "chart.js": "4.6.3",
     "dompurify": "3.5.1",
     "electron-squirrel-startup": "1.0.1",
     "electron-store": "12.0.0",
