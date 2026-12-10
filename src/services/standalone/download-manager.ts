@@ -7,7 +7,7 @@ import http from 'node:http';
 import { execFile, execFileSync, spawn as spawnProcess } from 'node:child_process';
 import { createGunzip } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
-import { Unpack as TarUnpack } from 'tar';
+import { extract as extractTar } from 'tar';
 import { createHash } from 'node:crypto';
 import { getModelsBinaryPath } from './models-binary';
 import { assertSafeArchiveEntry } from './archive-safety';
@@ -755,18 +755,21 @@ async function extractTarGz(
       onProgress(Math.min(100, Math.round((read / total) * 100)));
     });
   }
-  const gunzip = createGunzip();
-  const extract = new TarUnpack({
-    cwd: destDir,
-    strip: 0,
-    preservePaths: false,
-    filter: (entryPath, entry) => {
-      if (!('type' in entry)) throw new Error('Unexpected TAR entry metadata');
-      assertSafeArchiveEntry(entryPath, entry.type, entry.linkpath);
-      return true;
-    },
+  await pipeline(source, createGunzip(), async (input) => {
+    const chunks: AsyncIterator<Uint8Array> = input[Symbol.asyncIterator]();
+    // Tar stops at its end marker. Do not let it close gunzip before gzip's trailer is checked.
+    await extractTar({
+      input: { [Symbol.asyncIterator]: () => ({ next: () => chunks.next() }) },
+      cwd: destDir,
+      strip: 0,
+      preservePaths: false,
+      filter: (entryPath, entry) => {
+        assertSafeArchiveEntry(entryPath, entry.type, entry.linkpath);
+        return true;
+      },
+    });
+    while (!(await chunks.next()).done) { /* Drain padding and verify the gzip trailer. */ }
   });
-  await pipeline(source, gunzip, extract);
 }
 
 function isSafeArchivePath(entryPath: string): boolean {

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'crypto';
 import fs from 'fs';
 import http from 'http';
@@ -41,7 +42,7 @@ describe.skipIf(process.platform !== 'linux')('Standalone downloader integration
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('activates a verified archive and preserves it when the next download is corrupt', async () => {
+  it('activates a verified archive and preserves it when verification or extraction fails', async () => {
     const bundle = path.join(root, 'bundle');
     fs.mkdirSync(path.join(bundle, 'dist', 'src'), { recursive: true });
     fs.writeFileSync(path.join(bundle, 'dist', 'src', 'main.js'), 'module.exports = {};');
@@ -53,8 +54,10 @@ describe.skipIf(process.platform !== 'linux')('Standalone downloader integration
       entrypoint: 'dist/src/main.js',
     }));
     const archive = path.join(root, 'backend.tar.gz');
-    await createTar({ gzip: true, cwd: bundle, file: archive }, ['.']);
+    // Exercise a release-style archive produced independently of the extractor.
+    execFileSync('tar', ['-czf', archive, '-C', bundle, '.']);
     const artifact = fs.readFileSync(archive);
+    let servedArtifact = artifact;
     const sha256 = createHash('sha256').update(artifact).digest('hex');
     const manifest = {
       schemaVersion: 1,
@@ -71,8 +74,8 @@ describe.skipIf(process.platform !== 'linux')('Standalone downloader integration
         response.setHeader('content-type', 'application/json');
         response.end(JSON.stringify(manifest));
       } else if (request.url === '/components/backend.tar.gz') {
-        response.setHeader('content-length', artifact.length);
-        response.end(artifact);
+        response.setHeader('content-length', servedArtifact.length);
+        response.end(servedArtifact);
       } else {
         response.statusCode = 404;
         response.end();
@@ -94,6 +97,20 @@ describe.skipIf(process.platform !== 'linux')('Standalone downloader integration
     const corruptDownloader = await import('../../src/services/standalone/download-manager');
     await expect(corruptDownloader.downloadComponent('backend')).rejects.toThrow('Checksum mismatch');
     expect(fs.readFileSync(statePath, 'utf8')).toBe(activeState);
+
+    // The truncated gzip matches its manifest, so the error must come from extraction.
+    servedArtifact = artifact.subarray(0, -4);
+    Object.assign(manifest.targets['linux-x64'].backend, {
+      size: servedArtifact.length,
+      sha256: createHash('sha256').update(servedArtifact).digest('hex'),
+    });
+    vi.resetModules();
+    const truncatedDownloader = await import('../../src/services/standalone/download-manager');
+    await expect(truncatedDownloader.downloadComponent('backend')).rejects.toMatchObject({ code: 'Z_BUF_ERROR' });
+    expect(fs.readFileSync(statePath, 'utf8')).toBe(activeState);
+    expect(fs.readdirSync(electronPaths.temp)).toEqual([]);
+    const componentDir = path.join(electronPaths.userData, 'standalone-services');
+    expect(fs.readdirSync(componentDir).some((name) => name.endsWith('.staging'))).toBe(false);
   });
 
   it('installs a verified artifact from the configured local release directory without HTTP', async () => {
