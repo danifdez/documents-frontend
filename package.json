@@ -90,7 +90,7 @@
     "form-data": "4.0.7",
     "html-to-image": "1.11.13",
     "katex": "0.19.1",
-    "marked": "18.3.0",
+    "marked": "18.4.1",
     "pinia": "4.1.0",
     "smart-whisper": "0.8.1",
     "socket.io-client": "4.8.4",
