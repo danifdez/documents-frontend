@@ -266,12 +266,11 @@ export function captureAtPoint(
   return anchorFromIndex(root, index);
 }
 
-// Ancla al primer texto visible desde arriba de la ventana: donde estamos
-// leyendo cuando no hay un punto señalado.
-export function captureAtTop(root: HTMLElement): ReadingPointAnchor {
-  const { map } = buildTextMap(root);
-  if (map.length === 0) return { ratio: ratioOf(root) };
-  const readingTop = Math.max(0, root.getBoundingClientRect().top);
+// Índice del primer texto visible desde arriba de la ventana, o -1 si no hay.
+function firstVisibleIndexAtTop(
+  map: ReturnType<typeof buildTextMap>['map'],
+  readingTop: number,
+): number {
   for (let i = 0; i < map.length; i++) {
     const entry = map[i];
     const parent = entry?.node.parentElement;
@@ -279,13 +278,29 @@ export function captureAtTop(root: HTMLElement): ReadingPointAnchor {
     const style = window.getComputedStyle(parent);
     if (style.position === 'fixed' || style.position === 'sticky') continue;
     const rect = parent.getBoundingClientRect();
-    if (rect.bottom > readingTop && rect.top >= readingTop) {
-      return anchorFromIndex(root, i);
-    }
+    if (rect.bottom > readingTop && rect.top >= readingTop) return i;
   }
+  return -1;
+}
+
+// Índice del último texto del mapa, o -1 si no hay.
+function lastTextIndex(map: ReturnType<typeof buildTextMap>['map']): number {
   for (let i = map.length - 1; i >= 0; i--) {
-    if (map[i]) return anchorFromIndex(root, i);
+    if (map[i]) return i;
   }
+  return -1;
+}
+
+// Ancla al primer texto visible desde arriba de la ventana: donde estamos
+// leyendo cuando no hay un punto señalado.
+export function captureAtTop(root: HTMLElement): ReadingPointAnchor {
+  const { map } = buildTextMap(root);
+  if (map.length === 0) return { ratio: ratioOf(root) };
+  const readingTop = Math.max(0, root.getBoundingClientRect().top);
+  const first = firstVisibleIndexAtTop(map, readingTop);
+  if (first !== -1) return anchorFromIndex(root, first);
+  const last = lastTextIndex(map);
+  if (last !== -1) return anchorFromIndex(root, last);
   return { ratio: ratioOf(root) };
 }
 
