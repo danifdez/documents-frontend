@@ -301,24 +301,19 @@ function toggleWeekday(code: string) {
     else form.customByDay.push(code);
 }
 
+function startWeekdayCode(): string {
+    const d = form.startDate ? new Date(form.startDate) : new Date();
+    return WEEKDAYS[(d.getDay() + 6) % 7].code;
+}
+
 function onRecurrencePresetChange() {
     if (form.recurrencePreset === 'weekly' && form.customByDay.length === 0) {
         // Default to the start date's weekday.
-        const d = form.startDate ? new Date(form.startDate) : new Date();
-        form.customByDay = [WEEKDAYS[(d.getDay() + 6) % 7].code];
+        form.customByDay = [startWeekdayCode()];
     }
 }
 
-function buildRRule(): string | null {
-    if (form.recurrencePreset === 'none') return null;
-    if (form.recurrencePreset === 'readonly') return form.recurrenceRuleRaw || null;
-    if (form.recurrencePreset === 'daily') return 'FREQ=DAILY';
-    if (form.recurrencePreset === 'weekly') {
-        const d = form.startDate ? new Date(form.startDate) : new Date();
-        const code = WEEKDAYS[(d.getDay() + 6) % 7].code;
-        return `FREQ=WEEKLY;BYDAY=${code}`;
-    }
-    // custom
+function buildCustomRRule(): string {
     const parts: string[] = [`FREQ=${form.customFreq}`];
     if (form.customInterval > 1) parts.push(`INTERVAL=${form.customInterval}`);
     if (form.customFreq === 'WEEKLY' && form.customByDay.length > 0) {
@@ -331,6 +326,17 @@ function buildRRule(): string | null {
         parts.push(`UNTIL=${until}`);
     }
     return parts.join(';');
+}
+
+function buildRRule(): string | null {
+    if (form.recurrencePreset === 'none') return null;
+    if (form.recurrencePreset === 'readonly') return form.recurrenceRuleRaw || null;
+    if (form.recurrencePreset === 'daily') return 'FREQ=DAILY';
+    if (form.recurrencePreset === 'weekly') {
+        return `FREQ=WEEKLY;BYDAY=${startWeekdayCode()}`;
+    }
+    // custom
+    return buildCustomRRule();
 }
 
 function applyRecurrenceEnd(fields: Record<string, string>): void {
