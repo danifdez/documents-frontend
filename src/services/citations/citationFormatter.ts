@@ -167,6 +167,12 @@ function formatMLA(e: BibliographyEntry): string {
     const authors = (e.creators ?? []).filter(c => c.creatorType === 'author');
     parts.push(authorListMLA(authors));
     if (e.title) parts.push(`"${e.title}."`);
+    appendMLAPublication(parts, e);
+    if (e.doi) parts.push(`https://doi.org/${e.doi}.`);
+    return parts.join(' ');
+}
+
+function appendMLAPublication(parts: string[], e: BibliographyEntry): void {
     if (e.journal) {
         let j = italicise(e.journal);
         if (e.volume) j += `, vol. ${e.volume}`;
@@ -178,8 +184,6 @@ function formatMLA(e: BibliographyEntry): string {
         parts.push(e.publisher + ',');
         if (e.year) parts.push(`${e.year}.`);
     }
-    if (e.doi) parts.push(`https://doi.org/${e.doi}.`);
-    return parts.join(' ');
 }
 
 function authorListMLA(authors: ZoteroCreator[]): string {
