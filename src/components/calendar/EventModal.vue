@@ -346,35 +346,59 @@ function applyRecurrenceEnd(fields: Record<string, string>): void {
     }
 }
 
-function parseRRule(rule: string): boolean {
-    // Returns true if the rule was mapped to one of the editable modes.
+function parseRuleSegments(rule: string): Record<string, string> {
     const map: Record<string, string> = {};
     for (const segment of rule.split(';')) {
         const [k, v] = segment.split('=');
         if (k && v !== undefined) map[k.trim()] = v.trim();
     }
-    const freq = map.FREQ;
-    if (!freq) return false;
+    return map;
+}
+
+function hasRangeLimit(map: Record<string, string>): boolean {
+    return Boolean(map.INTERVAL) || Boolean(map.COUNT) || Boolean(map.UNTIL);
+}
+
+function isSimpleDaily(map: Record<string, string>): boolean {
+    return map.FREQ === 'DAILY' && !hasRangeLimit(map) && !map.BYHOUR;
+}
+
+function isSimpleWeekly(map: Record<string, string>): boolean {
+    return map.FREQ === 'WEEKLY' && Boolean(map.BYDAY) && !hasRangeLimit(map) && !map.BYDAY.includes(',');
+}
+
+function isCustomMappable(map: Record<string, string>): boolean {
+    const supportedKeys = new Set(['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY']);
+    const allowedFreqs = new Set(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']);
+    const otherKeys = Object.keys(map).filter((k) => !supportedKeys.has(k));
+    return otherKeys.length === 0 && allowedFreqs.has(map.FREQ ?? '');
+}
+
+function applyCustomRecurrence(map: Record<string, string>): void {
+    form.recurrencePreset = 'custom';
+    form.customFreq = map.FREQ as typeof form.customFreq;
+    form.customInterval = map.INTERVAL ? Number(map.INTERVAL) : 1;
+    form.customByDay = map.BYDAY ? map.BYDAY.split(',') : [];
+    applyRecurrenceEnd(map);
+}
+
+function parseRRule(rule: string): boolean {
+    // Returns true if the rule was mapped to one of the editable modes.
+    const map = parseRuleSegments(rule);
+    if (!map.FREQ) return false;
     // Simple "daily" preset → FREQ=DAILY, nothing else.
-    if (freq === 'DAILY' && !map.INTERVAL && !map.COUNT && !map.UNTIL && !map.BYHOUR) {
+    if (isSimpleDaily(map)) {
         form.recurrencePreset = 'daily';
         return true;
     }
     // Simple "weekly" preset → FREQ=WEEKLY;BYDAY=XX (single day).
-    if (freq === 'WEEKLY' && map.BYDAY && !map.INTERVAL && !map.COUNT && !map.UNTIL && map.BYDAY.split(',').length === 1) {
+    if (isSimpleWeekly(map)) {
         form.recurrencePreset = 'weekly';
         return true;
     }
     // Custom mappable: FREQ + optional INTERVAL/COUNT/UNTIL/BYDAY (weekly only).
-    const supportedKeys = new Set(['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY']);
-    const allowedFreqs = new Set(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']);
-    const otherKeys = Object.keys(map).filter((k) => !supportedKeys.has(k));
-    if (otherKeys.length === 0 && allowedFreqs.has(freq)) {
-        form.recurrencePreset = 'custom';
-        form.customFreq = freq as typeof form.customFreq;
-        form.customInterval = map.INTERVAL ? Number(map.INTERVAL) : 1;
-        form.customByDay = map.BYDAY ? map.BYDAY.split(',') : [];
-        applyRecurrenceEnd(map);
+    if (isCustomMappable(map)) {
+        applyCustomRecurrence(map);
         return true;
     }
     // Unmappable.
