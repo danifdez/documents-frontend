@@ -61,18 +61,22 @@ function formatAPA(e: BibliographyEntry): string {
     if (e.year) parts.push(`(${e.year}).`);
     else parts.push('(n.d.).');
     if (e.title) parts.push(italicise(e.title) + '.');
-    if (e.journal) {
-        let journalPart = italicise(e.journal);
-        if (e.volume) journalPart += `, ${e.volume}`;
-        if (e.number) journalPart += `(${e.number})`;
-        if (e.pages) journalPart += `, ${e.pages}`;
-        parts.push(journalPart + '.');
-    } else if (e.publisher) {
-        parts.push(e.publisher + '.');
-    }
+    const journal = formatAPAJournal(e);
+    if (journal) parts.push(journal);
+    else if (e.publisher) parts.push(e.publisher + '.');
     if (e.doi) parts.push(`https://doi.org/${e.doi}`);
     else if (e.url) parts.push(e.url);
     return parts.join(' ');
+}
+
+// Builds the journal segment; returns null when the entry has no journal.
+function formatAPAJournal(e: BibliographyEntry): string | null {
+    if (!e.journal) return null;
+    let journalPart = italicise(e.journal);
+    if (e.volume) journalPart += `, ${e.volume}`;
+    if (e.number) journalPart += `(${e.number})`;
+    if (e.pages) journalPart += `, ${e.pages}`;
+    return journalPart + '.';
 }
 
 function authorListAPA(authors: ZoteroCreator[]): string {
