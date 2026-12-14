@@ -562,62 +562,40 @@ const formatDate = (dateStr) => {
 
 const norm = (str) => str ? str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() : '';
 
+const filterByTerm = (items, normalized, matches) => (
+  normalized ? items.filter((item) => matches(item, normalized)) : items
+);
+
+const matchesNameOrDescription = (item, normalized) =>
+  norm(item.name).includes(normalized) || norm(item.description).includes(normalized);
+
+const matchesName = (item, normalized) => norm(item.name).includes(normalized);
+
+const matchesResource = (resource, normalized) =>
+  norm(resource.title).includes(normalized) ||
+  norm(resource.name).includes(normalized) ||
+  norm(resource.originalName).includes(normalized);
+
+const pushDisplayItems = (items, buildItem) => {
+  items.forEach((item) => displayItems.value.push(buildItem(item)));
+};
+
 const filterThreadsAndDocuments = (term) => {
   searchTerm.value = term || '';
   const normalized = norm(term || '').trim();
 
-  if (!normalized) {
-    filteredThreads.value = threads.value;
-  } else {
-    filteredThreads.value = threads.value.filter(thread =>
-      norm(thread.name).includes(normalized) ||
-      norm(thread.description).includes(normalized)
-    );
-  }
+  filteredThreads.value = filterByTerm(threads.value, normalized, matchesNameOrDescription);
 
   const docs = projectDocuments.value || [];
-  const unthreaded = docs.filter(d => !d.thread || d.thread === null);
+  const unthreaded = docs.filter((d) => !d.thread || d.thread === null);
+  filteredDocuments.value = filterByTerm(unthreaded, normalized, matchesNameOrDescription);
 
-  if (!normalized) {
-    filteredDocuments.value = unthreaded;
-  } else {
-    filteredDocuments.value = unthreaded.filter(doc =>
-      norm(doc.name).includes(normalized) ||
-      norm(doc.description).includes(normalized)
-    );
-  }
-
-  const cvs = projectCanvases.value || [];
-  if (!normalized) {
-    filteredCanvases.value = cvs;
-  } else {
-    filteredCanvases.value = cvs.filter(c =>
-      norm(c.name).includes(normalized)
-    );
-  }
-
-  const tls = projectTimelines.value || [];
-  if (!normalized) {
-    filteredTimelines.value = tls;
-  } else {
-    filteredTimelines.value = tls.filter(t =>
-      norm(t.name).includes(normalized)
-    );
-  }
-
-  const resources = projectResources.value || [];
-  if (!normalized) {
-    filteredResources.value = resources;
-  } else {
-    filteredResources.value = resources.filter(res =>
-      norm(res.title).includes(normalized) ||
-      norm(res.name).includes(normalized) ||
-      norm(res.originalName).includes(normalized)
-    );
-  }
+  filteredCanvases.value = filterByTerm(projectCanvases.value || [], normalized, matchesName);
+  filteredTimelines.value = filterByTerm(projectTimelines.value || [], normalized, matchesName);
+  filteredResources.value = filterByTerm(projectResources.value || [], normalized, matchesResource);
 
   displayItems.value = [];
-  filteredThreads.value.forEach(t => displayItems.value.push({
+  pushDisplayItems(filteredThreads.value, (t) => ({
     key: `t-${t.id}`,
     id: t.id,
     title: t.name,
@@ -626,7 +604,7 @@ const filterThreadsAndDocuments = (term) => {
     type: 'thread'
   }));
 
-  filteredDocuments.value.forEach(d => displayItems.value.push({
+  pushDisplayItems(filteredDocuments.value, (d) => ({
     key: `d-${d.id}`,
     id: d.id,
     title: d.name,
@@ -635,7 +613,7 @@ const filterThreadsAndDocuments = (term) => {
     type: 'document'
   }));
 
-  filteredResources.value.forEach(r => displayItems.value.push({
+  pushDisplayItems(filteredResources.value, (r) => ({
     key: `r-${r.id}`,
     id: r.id,
     title: r.title || r.name,
