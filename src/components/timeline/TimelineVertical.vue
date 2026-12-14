@@ -321,19 +321,23 @@ const totalHeight = computed(() => {
 });
 
 // Pure proportional Y position — scale is never distorted
-const dateToY = (dateStr: string): number => {
-  const { minMs, rangeMs } = timelineDateRange.value;
-  if (!dateStr || rangeMs === 0) return PADDING_PX;
-  const dateMs = toMs(dateStr);
-  const effectiveRange = (props.axisBreaks && compressedRangeMs.value > 0) ? compressedRangeMs.value : rangeMs;
-
-  let adjustedMs = dateMs - minMs;
+const adjustForAxisBreaks = (dateMs: number, baseOffsetMs: number): number => {
+  let adjustedMs = baseOffsetMs;
   if (props.axisBreaks && gaps.value.length > 0) {
     for (const g of gaps.value) {
       if (dateMs > g.endMs) adjustedMs -= g.gapMs * 0.9;
       else if (dateMs > g.startMs && dateMs <= g.endMs) adjustedMs -= (dateMs - g.startMs) * 0.9;
     }
   }
+  return adjustedMs;
+};
+
+const dateToY = (dateStr: string): number => {
+  const { minMs, rangeMs } = timelineDateRange.value;
+  if (!dateStr || rangeMs === 0) return PADDING_PX;
+  const dateMs = toMs(dateStr);
+  const effectiveRange = (props.axisBreaks && compressedRangeMs.value > 0) ? compressedRangeMs.value : rangeMs;
+  const adjustedMs = adjustForAxisBreaks(dateMs, dateMs - minMs);
 
   const usable = totalHeight.value - PADDING_PX * 2;
   return PADDING_PX + (adjustedMs / effectiveRange) * usable;
