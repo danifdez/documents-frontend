@@ -1,7 +1,7 @@
-// Anclaje y reubicación de marcas de lectura y puntos de libro, portados del
-// navegador (page_point_dom.cc). Un punto guarda el texto exacto, su contexto
-// (prefix/suffix), una posición en el texto normalizado y el avance de scroll
-// como último recurso. Con eso se vuelve a localizar aunque la maqueta cambie.
+// Anchoring and relocation for reading points and bookmarks, ported from the
+// browser (page_point_dom.cc). An anchor stores the exact text, its context
+// (prefix/suffix), its position in normalized text, and a fallback scroll ratio.
+// These values let us relocate the anchor even if the layout changes.
 
 export interface ReadingPointAnchor {
   fragmentId?: string;
@@ -54,7 +54,7 @@ function collapsedText(raw: string): { value: string; offsets: number[] } {
   return { value, offsets };
 }
 
-// Texto normalizado del contenido y mapa carácter → nodo del DOM.
+// Normalized content text and a map from characters to DOM nodes.
 export function buildTextMap(root: HTMLElement): { text: string; map: (MapEntry | null)[] } {
   const map: (MapEntry | null)[] = [];
   let text = '';
@@ -86,7 +86,7 @@ export function buildTextMap(root: HTMLElement): { text: string; map: (MapEntry 
     }
   }
 
-  // Sin espacios finales para que el índice coincida al reubicar.
+  // Trim trailing spaces so indices still match when relocating an anchor.
   while (text.endsWith(' ')) {
     text = text.slice(0, -1);
     map.pop();
@@ -105,8 +105,8 @@ function occurrences(haystack: string, needle: string): number[] {
   return places;
 }
 
-// Busca la cita por el texto completo y, si no aparece, por sus primeros 60 o
-// 30 caracteres, primero sensible a mayúsculas y luego no.
+// Search for the full quote first, then its first 60 or 30 characters.
+// For each candidate, try a case-sensitive match before ignoring case.
 function locatePlaces(text: string, quote: string): { places: number[]; length: number } {
   if (!quote) return { places: [], length: 0 };
   const candidates = [quote];
@@ -143,8 +143,8 @@ function rangeFromIndices(
   return range;
 }
 
-// Reubica un punto por su texto; ante citas repetidas elige la más cercana a la
-// posición guardada.
+// Relocate a point by its text. If the quote repeats, choose the occurrence
+// closest to the saved position.
 export function rangeForPoint(root: HTMLElement, point: ReadingPointAnchor): Range | null {
   if (!point.exact) return null;
   const { text, map } = buildTextMap(root);
@@ -169,8 +169,8 @@ function ratioOf(root: HTMLElement): number {
   return Math.min(1, Math.max(0, scroller.scrollTop / max));
 }
 
-// El elemento que realmente desplaza el contenido: el propio contenedor o la
-// ventana, según dónde viva el artículo.
+// Find what actually scrolls the content: its container or the window,
+// depending on where the article is rendered.
 export function scrollerFor(root: HTMLElement): HTMLElement {
   let element: HTMLElement | null = root;
   while (element && element !== document.body) {
@@ -255,7 +255,7 @@ function nodeIndexAtPoint(root: HTMLElement, x: number, y: number): number | nul
   return lastForNode;
 }
 
-// Ancla bajo el cursor, como el clic derecho del navegador.
+// Anchor to the text under the cursor, as the browser does on right-click.
 export function captureAtPoint(
   root: HTMLElement,
   x: number,
@@ -266,7 +266,7 @@ export function captureAtPoint(
   return anchorFromIndex(root, index);
 }
 
-// Índice del primer texto visible desde arriba de la ventana, o -1 si no hay.
+// Return the index of the first visible text from the top of the viewport, or -1 if none.
 function firstVisibleIndexAtTop(
   map: ReturnType<typeof buildTextMap>['map'],
   readingTop: number,
@@ -283,7 +283,7 @@ function firstVisibleIndexAtTop(
   return -1;
 }
 
-// Índice del último texto del mapa, o -1 si no hay.
+// Return the index of the last text entry in the map, or -1 if none.
 function lastTextIndex(map: ReturnType<typeof buildTextMap>['map']): number {
   for (let i = map.length - 1; i >= 0; i--) {
     if (map[i]) return i;
@@ -291,8 +291,8 @@ function lastTextIndex(map: ReturnType<typeof buildTextMap>['map']): number {
   return -1;
 }
 
-// Ancla al primer texto visible desde arriba de la ventana: donde estamos
-// leyendo cuando no hay un punto señalado.
+// Anchor to the first visible text from the top of the viewport. This is the
+// current reading position when no point has been selected.
 export function captureAtTop(root: HTMLElement): ReadingPointAnchor {
   const { map } = buildTextMap(root);
   if (map.length === 0) return { ratio: ratioOf(root) };
@@ -304,8 +304,8 @@ export function captureAtTop(root: HTMLElement): ReadingPointAnchor {
   return { ratio: ratioOf(root) };
 }
 
-// Posición actual del punto dentro del viewport. Primero el texto, luego un
-// encabezado con id y, por último, el avance de scroll.
+// Locate the point in the viewport. Try the text first, then a heading with
+// an ID, and finally the scroll ratio.
 export function locatePoint(root: HTMLElement, point: ReadingPointAnchor): LocatedPoint | null {
   const range = rangeForPoint(root, point);
   if (range) {
@@ -331,8 +331,8 @@ export function locatePoint(root: HTMLElement, point: ReadingPointAnchor): Locat
   return null;
 }
 
-// Desplaza la vista al punto dejando un poco de contexto por arriba, como el
-// navegador, para que no quede pegado al borde ni bajo una cabecera fija.
+// Scroll to the point with some context above it, as the browser does, so it
+// is not flush with the top edge or hidden under a fixed header.
 export function scrollToPoint(root: HTMLElement, point: ReadingPointAnchor): boolean {
   const target = rangeForPoint(root, point);
   const element = target?.startContainer.parentElement;
