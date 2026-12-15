@@ -33,16 +33,20 @@ function verifySystemPath(file: string): void {
   }
 }
 
+function assertValidVoiceDependency(stat: fs.BigIntStats): void {
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0n || stat.size > BigInt(MAX_BINARY_BYTES) ||
+      (process.platform !== 'win32' && (stat.mode & 0o002n) !== 0n)) {
+    throw new Error('Invalid local voice dependency');
+  }
+}
+
 /** Keep a digest bound to one regular file, and refuse replacement after selection. */
 export class VerifiedRuntimeFile {
   readonly identity: BinaryIdentity;
   private readonly stamp: string;
   constructor(readonly file: string, executable = false, system = false) {
     const first = fs.lstatSync(file, { bigint: true });
-    if (!first.isFile() || first.isSymbolicLink() || first.size <= 0n || first.size > BigInt(MAX_BINARY_BYTES) ||
-        (process.platform !== 'win32' && (first.mode & 0o002n) !== 0n)) {
-      throw new Error('Invalid local voice dependency');
-    }
+    assertValidVoiceDependency(first);
     if (system) verifySystemPath(file);
     if (executable) fs.accessSync(file, fs.constants.X_OK);
     const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
