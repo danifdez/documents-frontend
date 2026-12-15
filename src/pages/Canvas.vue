@@ -601,49 +601,54 @@ const buildNodeData = (type: string): CanvasNodeData => {
   const stats = projectStats.value || {};
   const cfg = infographicConfig.value;
 
+  const buildStatCard = (): CanvasNodeData => {
+    if (cfg.statMetric === 'custom') {
+      return { value: cfg.customValue, label: cfg.label || 'Value', icon: cfg.icon };
+    }
+    const metricLabels: Record<string, string> = {
+      resourceCount: 'Resources', docCount: 'Documents', entityCount: 'Entities',
+      bibliographyCount: 'Bibliography', noteCount: 'Notes', datasetCount: 'Datasets',
+    };
+    return {
+      value: Number(stats[cfg.statMetric]) || 0,
+      label: cfg.label || metricLabels[cfg.statMetric] || cfg.statMetric,
+    };
+  };
+
+  const buildList = (): CanvasNodeData => {
+    const sourceData = stats[cfg.listSource] || [];
+    const items = sourceData.slice(0, cfg.maxItems).map(d => ({
+      label: d.word || d.name,
+      value: d.count,
+    }));
+    return {
+      title: cfg.title || cfg.listSource.replace('top', 'Top '),
+      items,
+      showBars: cfg.showBars,
+      maxItems: cfg.maxItems,
+    };
+  };
+
+  const buildWordCloud = (): CanvasNodeData => {
+    const sourceData = stats[cfg.wordSource] || [];
+    const words = sourceData.map(d => ({
+      text: d.word || d.name,
+      weight: d.count || 1,
+    }));
+    return {
+      words,
+      colorScheme: cfg.colorScheme,
+      title: cfg.title,
+    };
+  };
+
   switch (type) {
-    case 'statCard': {
-      if (cfg.statMetric === 'custom') {
-        return { value: cfg.customValue, label: cfg.label || 'Value', icon: cfg.icon };
-      }
-      const metricLabels: Record<string, string> = {
-        resourceCount: 'Resources', docCount: 'Documents', entityCount: 'Entities',
-        bibliographyCount: 'Bibliography', noteCount: 'Notes', datasetCount: 'Datasets',
-      };
-      return {
-        value: Number(stats[cfg.statMetric]) || 0,
-        label: cfg.label || metricLabels[cfg.statMetric] || cfg.statMetric,
-      };
-    }
-
-    case 'list': {
-      const sourceData = stats[cfg.listSource] || [];
-      const items = sourceData.slice(0, cfg.maxItems).map(d => ({
-        label: d.word || d.name,
-        value: d.count,
-      }));
-      return {
-        title: cfg.title || cfg.listSource.replace('top', 'Top '),
-        items,
-        showBars: cfg.showBars,
-        maxItems: cfg.maxItems,
-      };
-    }
-
-    case 'wordCloud': {
-      const sourceData = stats[cfg.wordSource] || [];
-      const words = sourceData.map(d => ({
-        text: d.word || d.name,
-        weight: d.count || 1,
-      }));
-      return {
-        words,
-        colorScheme: cfg.colorScheme,
-        title: cfg.title,
-      };
-    }
-
-
+    case 'statCard':
+      return buildStatCard();
+    case 'list':
+      return buildList();
+    case 'wordCloud':
+      return buildWordCloud();
     default:
       return {};
   }
