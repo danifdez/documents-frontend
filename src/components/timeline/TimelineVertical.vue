@@ -399,13 +399,14 @@ const timeTicks = computed(() => {
   if (rangeMs === 0 || props.events.length === 0) return [];
 
   const totalDays = rangeMs / MS_PER_DAY;
-  let stepDays: number;
-  if (totalDays > 3650) stepDays = 365;
-  else if (totalDays > 730) stepDays = 180;
-  else if (totalDays > 365) stepDays = 90;
-  else if (totalDays > 90) stepDays = 30;
-  else if (totalDays > 30) stepDays = 7;
-  else stepDays = 1;
+  const stepThresholds: [number, number][] = [
+    [3650, 365],
+    [730, 180],
+    [365, 90],
+    [90, 30],
+    [30, 7],
+  ];
+  const stepDays = stepThresholds.find(([limitDays]) => totalDays > limitDays)?.[1] ?? 1;
 
   const ticks: { py: number; label: string }[] = [];
   for (let ms = minMs; ms <= minMs + rangeMs; ms += stepDays * MS_PER_DAY) {
