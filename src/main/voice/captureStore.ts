@@ -191,15 +191,24 @@ function checkCallStarted(calls: Map<number, CaptureCall>, value: Record<string,
   calls.set(value.index as number, { final: value.final, nativeRequested: value.nativeRequested, detailRequested });
 }
 
-function checkCallCompleted(calls: Map<number, CaptureCall>, value: Record<string, unknown>) {
+function completeCall(calls: Map<number, CaptureCall>, value: Record<string, unknown>): CaptureCall {
   const call = calls.get(value.index as number);
   if (!call || call.completed !== undefined || call.final !== value.final || typeof value.text !== 'string' ||
       Buffer.byteLength(value.text) > 16 * 1024) throw new Error('Local capture call result differs');
   call.completed = value.text;
+  return call;
+}
+
+function checkDetectedLanguage(call: CaptureCall, value: Record<string, unknown>) {
   if (Object.hasOwn(value, 'detectedLanguage') !== call.detailRequested ||
       (call.detailRequested && (value.nativeInvoked !== true || (value.detectedLanguage !== null && !isDetectedLanguage(value.detectedLanguage))))) {
     throw new Error('Local capture detected language differs');
   }
+}
+
+function checkCallCompleted(calls: Map<number, CaptureCall>, value: Record<string, unknown>) {
+  const call = completeCall(calls, value);
+  checkDetectedLanguage(call, value);
   if (Object.hasOwn(value, 'modelInstanceId')) {
     if (!call.nativeRequested || value.nativeInvoked !== true) throw new Error('Local capture model identity has no native call');
     call.modelInstanceId = captureId(value.modelInstanceId as string);
