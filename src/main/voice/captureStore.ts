@@ -36,14 +36,22 @@ async function directory(dir: string, create = false): Promise<void> {
   if (!stat.isDirectory() || stat.isSymbolicLink() ||
       (process.platform !== 'win32' && (stat.mode & 0o077) !== 0)) throw new Error('Local capture storage is not private');
 }
-async function readPrivate(file: string, limit: number): Promise<Buffer> {
-  const stat = await fsp.lstat(file);
+interface CaptureStat {
+  isFile(): boolean; isSymbolicLink(): boolean; nlink: number; size: number; mode: number; ino: number; dev: number;
+}
+function assertPrivateFile(stat: CaptureStat, limit: number): void {
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > limit ||
       (process.platform !== 'win32' && (stat.mode & 0o077) !== 0)) throw new Error('Invalid local capture file');
+}
+function assertUnchangedFile(opened: CaptureStat, stat: CaptureStat): void {
+  if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== 1 || !opened.isFile()) throw new Error('Local capture file changed');
+}
+async function readPrivate(file: string, limit: number): Promise<Buffer> {
+  const stat = await fsp.lstat(file);
+  assertPrivateFile(stat, limit);
   const handle = await fsp.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
-    const opened = await handle.stat();
-    if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== 1 || !opened.isFile()) throw new Error('Local capture file changed');
+    assertUnchangedFile(await handle.stat(), stat);
     const bytes = Buffer.alloc(stat.size);
     async function fill(offset: number): Promise<void> {
       if (offset >= bytes.length) return;
