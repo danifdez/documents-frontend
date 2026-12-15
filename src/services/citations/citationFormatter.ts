@@ -100,6 +100,13 @@ function formatChicago(e: BibliographyEntry): string {
     parts.push(authorListChicago(authors));
     if (e.year) parts.push(`${e.year}.`);
     if (e.title) parts.push(`"${e.title}."`);
+    appendChicagoPublication(parts, e);
+    if (e.doi) parts.push(`https://doi.org/${e.doi}.`);
+    return parts.join(' ');
+}
+
+// Appends the journal or publisher segment; does nothing when neither is present.
+function appendChicagoPublication(parts: string[], e: BibliographyEntry): void {
     if (e.journal) {
         let j = italicise(e.journal);
         if (e.volume) j += ` ${e.volume}`;
@@ -113,8 +120,6 @@ function formatChicago(e: BibliographyEntry): string {
         p += e.publisher;
         parts.push(p + '.');
     }
-    if (e.doi) parts.push(`https://doi.org/${e.doi}.`);
-    return parts.join(' ');
 }
 
 function authorListChicago(authors: ZoteroCreator[]): string {
