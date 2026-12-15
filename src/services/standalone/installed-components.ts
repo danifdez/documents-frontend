@@ -46,22 +46,54 @@ function isSafeDirectoryName(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && path.basename(value) === value && value !== '.' && value !== '..';
 }
 
+function hasValidStateHeader(
+  state: Partial<InstalledComponentState> | null,
+  component: ReleaseComponent,
+): state is Partial<InstalledComponentState> {
+  return state?.schemaVersion === 1 && state.component === component && isSafeDirectoryName(state.path);
+}
+
+function hasValidStateMetadata(state: Partial<InstalledComponentState>): boolean {
+  return typeof state.version === 'string'
+    && typeof state.target === 'string'
+    && /^[a-f0-9]{64}$/.test(state.sha256 ?? '');
+}
+
+function readValidState(
+  userData: string,
+  component: ReleaseComponent,
+  expectedTarget?: string,
+): InstalledComponentState | null {
+  const state = readJson(getComponentStatePath(userData, component)) as Partial<InstalledComponentState> | null;
+  if (!hasValidStateHeader(state, component)) return null;
+  if (!hasValidStateMetadata(state)) return null;
+  if (expectedTarget && state.target !== expectedTarget) return null;
+  return state as InstalledComponentState;
+}
+
+function matchesInstalledComponent(
+  manifest: Partial<ComponentManifest> | null,
+  component: ReleaseComponent,
+  state: InstalledComponentState,
+): manifest is ComponentManifest {
+  if (manifest?.schemaVersion !== 1 || manifest.component !== component) return false;
+  const sameVersion = manifest.version === state.version && manifest.target === state.target;
+  return sameVersion && isSafeEntrypoint(manifest.entrypoint)
+    && (component !== 'models' || manifest.variant === state.variant);
+}
+
 export function readInstalledComponent(
   userData: string,
   component: ReleaseComponent,
   expectedTarget?: string,
 ): { root: string; state: InstalledComponentState; manifest: ComponentManifest } | null {
-  const state = readJson(getComponentStatePath(userData, component)) as Partial<InstalledComponentState> | null;
-  if (state?.schemaVersion !== 1 || state.component !== component || !isSafeDirectoryName(state.path)) return null;
-  if (typeof state.version !== 'string' || typeof state.target !== 'string' || !/^[a-f0-9]{64}$/.test(state.sha256 ?? '')) return null;
-  if (expectedTarget && state.target !== expectedTarget) return null;
+  const state = readValidState(userData, component, expectedTarget);
+  if (!state) return null;
   const root = path.join(getComponentBase(userData, component), state.path);
   const manifest = readJson(path.join(root, 'component-manifest.json')) as Partial<ComponentManifest> | null;
-  if (manifest?.schemaVersion !== 1 || manifest.component !== component) return null;
-  if (manifest.version !== state.version || manifest.target !== state.target || !isSafeEntrypoint(manifest.entrypoint)) return null;
-  if (component === 'models' && manifest.variant !== state.variant) return null;
+  if (!matchesInstalledComponent(manifest, component, state)) return null;
   if (!fs.existsSync(path.join(root, manifest.entrypoint))) return null;
-  return { root, state: state as InstalledComponentState, manifest: manifest as ComponentManifest };
+  return { root, state, manifest };
 }
 
 export function getActiveComponentRoot(userData: string, component: ReleaseComponent): string | null {
