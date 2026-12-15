@@ -131,26 +131,36 @@ export class ModelManager {
         url = downloadUrl(location, url);
         continue;
       }
-      const declared = response.headers['content-length'];
-      if (response.statusCode !== 200 ||
-          (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') ||
-          (declared !== undefined && (!/^\d+$/.test(declared) || Number(declared) !== this.manifest.sizeBytes))) {
-        response.destroy();
-        throw new Error('Invalid local voice model response');
-      }
-      let received = 0;
+      this.assertDownloadResponse(response);
       const expected = this.manifest.sizeBytes;
-      const meter = new Transform({ transform(chunk: Buffer, _encoding, callback) {
-        received += chunk.length;
-        if (received > expected) { callback(new Error('Local voice model download size exceeded')); return; }
-        try { progress?.({ downloaded: received, total: expected, percent: Math.floor(received / expected * 100) }); }
-        catch { /* A closed progress recipient must not alter file verification. */ }
-        callback(null, chunk);
-      } });
+      const { meter, received } = this.createMeter(expected, progress);
       await pipeline(response, meter, fs.createWriteStream(file, { flags: 'wx', mode: 0o600 }), { signal });
-      if (received !== expected) throw new Error('Incomplete local voice model download');
+      if (received() !== expected) throw new Error('Incomplete local voice model download');
       return;
     }
+  }
+
+  private assertDownloadResponse(response: import('node:http').IncomingMessage): void {
+    const declared = response.headers['content-length'];
+    if (response.statusCode !== 200 ||
+        (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') ||
+        (declared !== undefined && (!/^\d+$/.test(declared) || Number(declared) !== this.manifest.sizeBytes))) {
+      response.destroy();
+      throw new Error('Invalid local voice model response');
+    }
+  }
+
+  private createMeter(expected: number, progress?: (value: LocalModelProgress) => void):
+    { meter: Transform; received: () => number } {
+    let received = 0;
+    const meter = new Transform({ transform(chunk: Buffer, _encoding, callback) {
+      received += chunk.length;
+      if (received > expected) { callback(new Error('Local voice model download size exceeded')); return; }
+      try { progress?.({ downloaded: received, total: expected, percent: Math.floor(received / expected * 100) }); }
+      catch { /* A closed progress recipient must not alter file verification. */ }
+      callback(null, chunk);
+    } });
+    return { meter, received: () => received };
   }
 }
 const manager = new ModelManager(() => path.join(app.getPath('userData'), 'voice-models'));
