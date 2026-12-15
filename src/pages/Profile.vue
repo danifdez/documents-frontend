@@ -120,7 +120,7 @@ const user = computed(() => authStore.user);
 
 const activePermissions = computed(() => {
   const perms = user.value?.permissions || {};
-  return Object.entries(perms).filter(([, v]) => v).map(([k]) => k).sort();
+  return Object.entries(perms).filter(([, v]) => v).map(([k]) => k).sort((a, b) => a.localeCompare(b));
 });
 
 const displayName = ref('');
