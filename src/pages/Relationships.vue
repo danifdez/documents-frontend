@@ -918,7 +918,7 @@ const getRelResourceName = (id: number) => relResources.value.find(r => r.id ===
 const relEntityTypes = computed(() => {
     const types = new Set<string>();
     for (const e of relData.value.entities) { if (e.type) types.add(e.type); }
-    return Array.from(types).sort();
+    return Array.from(types).sort((a, b) => a.localeCompare(b));
 });
 
 const relPredicates = computed(() => {

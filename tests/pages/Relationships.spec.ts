@@ -106,6 +106,29 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('relationship explorer', () => {
+  it('sorts visible entity types alphabetically without changing their values', async () => {
+    const get = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string) => {
+      if (url !== '/relationships/all') return get(url);
+      return { data: {
+        ...relationships,
+        entities: relationships.entities.map((entry) => ({
+          ...entry,
+          type: entry.type === 'PERSON' ? 'ÁREA' : entry.type,
+        })),
+      } };
+    });
+
+    await openRelationships();
+    const options = Array.from((select('Entity type') as HTMLSelectElement).options);
+    expect(options.map((option) => [option.textContent, option.value])).toEqual([
+      ['All types', ''],
+      ['ÁREA', 'ÁREA'],
+      ['LOCATION', 'LOCATION'],
+      ['ORGANIZATION', 'ORGANIZATION'],
+    ]);
+  });
+
   it('filters the table by project, resource, type, predicate and checked entities', async () => {
     await openRelationships();
     await fireEvent.click(button('Table'));
