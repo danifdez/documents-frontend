@@ -378,6 +378,19 @@ export class LocalEngine {
       inferenceUs: Number((inferenceEnd - inferenceStart) / 1000n),
       modelReadyBeforeAndAfter: true,
     };
+    this.addTranscriptionDetails(s, parameters, task, segments, details);
+    const text = segments.map(segment => segment.text).join(' ').trim();
+    if (Buffer.byteLength(text) > VOICE_LIMITS.textBytes) throw new Error('Output limit exceeded');
+    return { text, details };
+  }
+
+  private addTranscriptionDetails(
+    s: Session,
+    parameters: VoiceInput['parameters'],
+    task: Awaited<ReturnType<NonNullable<LocalEngine['whisper']>['transcribe']>>,
+    segments: Awaited<typeof task.result>,
+    details: Record<string, unknown>,
+  ): void {
     if (parameters.format === 'detail') {
       const language = segments[0]?.lang;
       details.detectedLanguage = isDetectedLanguage(language) && segments.every(segment => segment.lang === language)
@@ -389,9 +402,6 @@ export class LocalEngine {
       this.modelInstances.set(task.model, modelInstanceId);
       details.modelInstanceId = modelInstanceId;
     }
-    const text = segments.map(segment => segment.text).join(' ').trim();
-    if (Buffer.byteLength(text) > VOICE_LIMITS.textBytes) throw new Error('Output limit exceeded');
-    return { text, details };
   }
 
   private async verifyModelForPhase(s: Session, expected: Phase): Promise<boolean> {
