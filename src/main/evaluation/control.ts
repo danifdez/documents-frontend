@@ -136,16 +136,20 @@ export async function startEvaluation(profile: string, preload: string, engine =
     void engine.shutdown().finally(() => app.quit()).catch((): undefined => undefined);
   }
 
-  async function dispatch(raw: Buffer): Promise<unknown> {
-    if (raw.indexOf(10) !== raw.length - 1) throw new Error('Invalid evaluation framing');
-    const request: unknown = JSON.parse(raw.toString('utf8'));
-    exact(request, ['token', 'operation', 'requestId', 'input']);
-    if (typeof request.token !== 'string') throw new Error('Evaluation access denied');
-    const supplied = Buffer.from(request.token);
+  function assertAuthorized(candidate: unknown): void {
+    if (typeof candidate !== 'string') throw new Error('Evaluation access denied');
+    const supplied = Buffer.from(candidate);
     const expected = Buffer.from(token);
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
       throw new Error('Evaluation access denied');
     }
+  }
+
+  async function dispatch(raw: Buffer): Promise<unknown> {
+    if (raw.indexOf(10) !== raw.length - 1) throw new Error('Invalid evaluation framing');
+    const request: unknown = JSON.parse(raw.toString('utf8'));
+    exact(request, ['token', 'operation', 'requestId', 'input']);
+    assertAuthorized(request.token);
 
     if (request.operation === 'health') return { protocol: 'documents-evaluation/1', evidence_mode: mode, pid: process.pid };
     if (request.operation === 'shutdown') {
