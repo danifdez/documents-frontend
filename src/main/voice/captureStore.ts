@@ -234,25 +234,37 @@ function terminalStatus(events: LocalCaptureEvent[], calls: Map<number, CaptureC
   return { status: status as LocalCaptureSnapshot["status"] | undefined, closed: closed.length > 0 };
 }
 
-function missingEvidence(
-  events: LocalCaptureEvent[], calls: Map<number, CaptureCall>, torn: boolean, closed: boolean,
-): string[] {
+function resolveEngineMissing(events: LocalCaptureEvent[]): string[] {
   const identities = events.filter((event) => event.eventType === 'engine.observed');
   if (identities.length > 1 || (identities.length && identities[0].sequence !== 2)) throw new Error('Local capture engine identity order differs');
   if (identities.length) validateEngineIdentity(identities[0].payload);
-  const missing = identities.length ? [...CAPTURE_MISSING.filter((item) => item !== 'engine.native_binary_identity'), ...ENGINE_IDENTITY_MISSING] : [...CAPTURE_MISSING];
+  return identities.length ? [...CAPTURE_MISSING.filter((item) => item !== 'engine.native_binary_identity'), ...ENGINE_IDENTITY_MISSING] : [...CAPTURE_MISSING];
+}
+
+function appendNativeMissingEvidence(missing: string[], calls: Map<number, CaptureCall>): void {
   const nativeCalls = [...calls.values()].filter((call) => call.nativeRequested);
   if (nativeCalls.length && nativeCalls.every((call) => call.modelInstanceId !== undefined)) {
     missing.splice(missing.indexOf('model.loaded_instance_identity'), 1);
   }
   if (nativeCalls.some((call) => call.detailRequested)) missing.push(...UNEXPOSED_NATIVE_SETTINGS);
-  if (torn) missing.push('capture.torn_tail');
-  if (!closed) missing.push('capture.terminal_unconfirmed');
+}
+
+function appendUnfinishedCalls(missing: string[], events: LocalCaptureEvent[], calls: Map<number, CaptureCall>): void {
   const started = events.filter((event) => event.eventType === 'call.started');
   for (const event of started) {
     const index = event.payload.index;
     if (typeof index === 'number' && calls.get(index)?.completed === undefined) missing.push(`call.${index}.finish`);
   }
+}
+
+function missingEvidence(
+  events: LocalCaptureEvent[], calls: Map<number, CaptureCall>, torn: boolean, closed: boolean,
+): string[] {
+  const missing = resolveEngineMissing(events);
+  appendNativeMissingEvidence(missing, calls);
+  if (torn) missing.push('capture.torn_tail');
+  if (!closed) missing.push('capture.terminal_unconfirmed');
+  appendUnfinishedCalls(missing, events, calls);
   return missing;
 }
 
