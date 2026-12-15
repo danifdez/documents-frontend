@@ -10,9 +10,17 @@ export function formatDatasetValue(val: unknown, maximumFractionDigits = 3): str
 }
 
 export function formatDatasetText(value: unknown): string {
-    if (Array.isArray(value)) return value.map(item => item == null ? '' : formatDatasetText(item)).join(',');
+    if (Array.isArray(value)) return formatArrayText(value);
     if (value instanceof Date) return value.toString();
     if (value === null) return 'null';
+    return formatTypedValue(value);
+}
+
+function formatArrayText(value: unknown[]): string {
+    return value.map(item => item == null ? '' : formatDatasetText(item)).join(',');
+}
+
+function formatTypedValue(value: unknown): string {
     switch (typeof value) {
         case 'string':
             return value;
