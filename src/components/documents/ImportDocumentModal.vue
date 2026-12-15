@@ -101,6 +101,19 @@ const isImporting = ref(false);
 const processedCount = ref(0);
 const notification = useNotification();
 
+const buildUploadFormData = (file: ImportFile): FormData => {
+  const fd = new FormData();
+  fd.append('file', file as File, file.name || 'file');
+  fd.append('name', file.name || 'file');
+  if (props.projectId) {
+    fd.append('projectId', props.projectId);
+  }
+  if (props.threadId) {
+    fd.append('threadId', props.threadId);
+  }
+  return fd;
+};
+
 const uploadFile = async (file: ImportFile): Promise<DocumentUploadResult> => {
   // If Electron API is available and we have a path, use it
   if (window.electronAPI?.uploadDocument && file.path) {
@@ -110,15 +123,7 @@ const uploadFile = async (file: ImportFile): Promise<DocumentUploadResult> => {
   // Fallback: browser File -> FormData to API
   if (file instanceof File || ('arrayBuffer' in file && typeof file.arrayBuffer === 'function')) {
     try {
-      const fd = new FormData();
-      fd.append('file', file as File, file.name || 'file');
-      fd.append('name', file.name || 'file');
-      if (props.projectId) {
-        fd.append('projectId', props.projectId);
-      }
-      if (props.threadId) {
-        fd.append('threadId', props.threadId);
-      }
+      const fd = buildUploadFormData(file);
       const headers: Record<string, string> = {};
       const token = getAccessToken();
       if (token) headers.Authorization = `Bearer ${token}`;
