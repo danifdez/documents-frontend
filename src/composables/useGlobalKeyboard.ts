@@ -10,6 +10,55 @@ const showAssistant = ref(false);
 
 let initialized = false;
 
+function isKey(event: KeyboardEvent, key: string): boolean {
+    return event.key.toLowerCase() === key;
+}
+
+function handleSearchShortcut(event: KeyboardEvent): void {
+    if (!event.ctrlKey || !isKey(event, 'f')) {
+        return;
+    }
+    if (event.shiftKey) {
+        event.preventDefault();
+        showGlobalSearch.value = true;
+    } else if (event.key === 'f') {
+        event.preventDefault();
+        showSearch.value = true;
+    }
+}
+
+function handleTaskPanelShortcut(event: KeyboardEvent, toggleTaskPanel: () => void): void {
+    if (event.ctrlKey && event.shiftKey && isKey(event, 't')) {
+        event.preventDefault();
+        toggleTaskPanel();
+    }
+}
+
+function handleNotesPanelShortcut(event: KeyboardEvent): void {
+    // Ctrl+Shift+N: Toggle notes panel
+    if (event.ctrlKey && event.shiftKey && isKey(event, 'n')) {
+        event.preventDefault();
+        showNotesPanel.value = !showNotesPanel.value;
+    }
+}
+
+function handleQuickNoteShortcut(event: KeyboardEvent): void {
+    // Ctrl+Alt+N: Quick create note
+    if (event.ctrlKey && event.altKey && isKey(event, 'n')) {
+        event.preventDefault();
+        showNotesPanel.value = true;
+        quickNoteRequested.value++;
+    }
+}
+
+function handleAssistantShortcut(event: KeyboardEvent): void {
+    // Ctrl+J: Toggle assistant modal
+    if (event.ctrlKey && !event.shiftKey && !event.altKey && isKey(event, 'j')) {
+        event.preventDefault();
+        showAssistant.value = !showAssistant.value;
+    }
+}
+
 export function useGlobalKeyboard() {
     const { toggleTaskPanel } = useTaskPanel();
 
@@ -17,39 +66,11 @@ export function useGlobalKeyboard() {
         initialized = true;
 
         window.addEventListener('keydown', (event: KeyboardEvent) => {
-            if (event.ctrlKey && event.key.toLowerCase() === 'f') {
-                if (event.shiftKey) {
-                    event.preventDefault();
-                    showGlobalSearch.value = true;
-                } else if (event.key === 'f') {
-                    event.preventDefault();
-                    showSearch.value = true;
-                }
-            }
-
-            if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 't') {
-                event.preventDefault();
-                toggleTaskPanel();
-            }
-
-            // Ctrl+Shift+N: Toggle notes panel
-            if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'n') {
-                event.preventDefault();
-                showNotesPanel.value = !showNotesPanel.value;
-            }
-
-            // Ctrl+Alt+N: Quick create note
-            if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'n') {
-                event.preventDefault();
-                showNotesPanel.value = true;
-                quickNoteRequested.value++;
-            }
-
-            // Ctrl+J: Toggle assistant modal
-            if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'j') {
-                event.preventDefault();
-                showAssistant.value = !showAssistant.value;
-            }
+            handleSearchShortcut(event);
+            handleTaskPanelShortcut(event, toggleTaskPanel);
+            handleNotesPanelShortcut(event);
+            handleQuickNoteShortcut(event);
+            handleAssistantShortcut(event);
 
             if (event.key === 'Escape') {
                 showSearch.value = false;
