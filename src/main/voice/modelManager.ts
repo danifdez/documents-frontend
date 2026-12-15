@@ -49,30 +49,39 @@ export class ModelManager {
     const stat = await fsp.lstat(this.directory());
     return stat.isDirectory() && !stat.isSymbolicLink();
   }
+  private async matchesManifest(handle: import('node:fs/promises').FileHandle): Promise<boolean> {
+    const hash = createHash('sha256');
+    let bytes = 0;
+    for await (const chunk of handle.createReadStream({ autoClose: false, end: this.manifest.sizeBytes })) {
+      bytes += chunk.length;
+      if (bytes > this.manifest.sizeBytes) return false;
+      hash.update(chunk);
+    }
+    return bytes === this.manifest.sizeBytes && hash.digest('hex') === this.manifest.sha256;
+  }
+
+  private async verifyHandle(file: string, first: import('node:fs').BigIntStats,
+    handle: import('node:fs/promises').FileHandle): Promise<boolean> {
+    const before = await handle.stat({ bigint: true });
+    if (!before.isFile() || before.nlink !== 1n || signature(before) !== signature(first)) return false;
+    const cached = this.verified;
+    if (cached?.file !== file || cached.signature !== signature(before)) {
+      if (!(await this.matchesManifest(handle))) return false;
+    }
+    const after = await handle.stat({ bigint: true });
+    const current = await fsp.lstat(file, { bigint: true });
+    if (current.isSymbolicLink() || signature(before) !== signature(after) || signature(after) !== signature(current)) return false;
+    this.verified = { file, signature: signature(after) };
+    return true;
+  }
+
   private async verify(file: string): Promise<boolean> {
     if (!(await this.directoryReady())) return false;
     const first = await fsp.lstat(file, { bigint: true });
     if (!first.isFile() || first.isSymbolicLink() || first.nlink !== 1n || first.size !== BigInt(this.manifest.sizeBytes)) return false;
     const handle = await fsp.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     try {
-      const before = await handle.stat({ bigint: true });
-      if (!before.isFile() || before.nlink !== 1n || signature(before) !== signature(first)) return false;
-      const cached = this.verified;
-      if (cached?.file !== file || cached.signature !== signature(before)) {
-        const hash = createHash('sha256');
-        let bytes = 0;
-        for await (const chunk of handle.createReadStream({ autoClose: false, end: this.manifest.sizeBytes })) {
-          bytes += chunk.length;
-          if (bytes > this.manifest.sizeBytes) return false;
-          hash.update(chunk);
-        }
-        if (bytes !== this.manifest.sizeBytes || hash.digest('hex') !== this.manifest.sha256) return false;
-      }
-      const after = await handle.stat({ bigint: true });
-      const current = await fsp.lstat(file, { bigint: true });
-      if (current.isSymbolicLink() || signature(before) !== signature(after) || signature(after) !== signature(current)) return false;
-      this.verified = { file, signature: signature(after) };
-      return true;
+      return await this.verifyHandle(file, first, handle);
     } finally { await handle.close(); }
   }
   async isReady(): Promise<boolean> {
