@@ -461,18 +461,21 @@ const breakPositions = computed(() => {
   });
 });
 
+const tickStepDays = (totalDays: number): number => {
+  if (totalDays > 3650) return 365;
+  if (totalDays > 730) return 180;
+  if (totalDays > 365) return 90;
+  if (totalDays > 90) return 30;
+  if (totalDays > 30) return 7;
+  return 1;
+};
+
 const timeTicks = computed(() => {
   const { minMs, rangeMs } = timelineDateRange.value;
   if (rangeMs === 0 || props.events.length === 0) return [];
 
   const totalDays = rangeMs / MS_PER_DAY;
-  let stepDays: number;
-  if (totalDays > 3650) stepDays = 365;
-  else if (totalDays > 730) stepDays = 180;
-  else if (totalDays > 365) stepDays = 90;
-  else if (totalDays > 90) stepDays = 30;
-  else if (totalDays > 30) stepDays = 7;
-  else stepDays = 1;
+  const stepDays = tickStepDays(totalDays);
 
   const ticks: { px: number; label: string }[] = [];
   for (let ms = minMs; ms <= minMs + rangeMs; ms += stepDays * MS_PER_DAY) {
