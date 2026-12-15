@@ -135,6 +135,11 @@ export class CaptureWriter {
   }
 }
 
+function hasValidJournalEventShape(event: LocalCaptureEvent): boolean {
+  return typeof event.eventType === 'string' && Boolean(event.payload) && typeof event.payload === 'object' && !Array.isArray(event.payload) &&
+    typeof event.occurredAt === 'string' && Number.isFinite(Date.parse(event.occurredAt));
+}
+
 function readJournal(raw: Buffer) {
   const lines = raw.toString('utf8').split('\n'); const torn = lines.pop() !== '';
   const events: LocalCaptureEvent[] = []; let previous: string | null = null;
@@ -142,8 +147,7 @@ function readJournal(raw: Buffer) {
     if (Buffer.byteLength(line) > CAPTURE_LIMITS.eventBytes || events.length >= CAPTURE_LIMITS.events) throw new Error('Local capture event limit exceeded');
     const event = JSON.parse(line) as LocalCaptureEvent;
     const { contentHash, ...base } = event;
-    if (typeof event.eventType !== 'string' || !event.payload || typeof event.payload !== 'object' || Array.isArray(event.payload) ||
-        typeof event.occurredAt !== 'string' || !Number.isFinite(Date.parse(event.occurredAt)) || event.sequence !== events.length + 1 || event.previousHash !== previous || captureHash(canonical(base)) !== contentHash) throw new Error('Local capture integrity differs');
+    if (!hasValidJournalEventShape(event) || event.sequence !== events.length + 1 || event.previousHash !== previous || captureHash(canonical(base)) !== contentHash) throw new Error('Local capture integrity differs');
     events.push(event); previous = contentHash;
   }
   return { events, torn };
