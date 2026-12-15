@@ -805,10 +805,7 @@ function imageFileName(source: string): string {
     }
 }
 
-const handleImageContextMenu = (event: MouseEvent) => {
-    // Un clic derecho sobre un resaltado o un comentario abre su propio menú,
-    // con la única opción de eliminarlo.
-    const target = event.target as HTMLElement | null;
+const tryOpenAnnotationContextMenu = (event: MouseEvent, target: HTMLElement | null): boolean => {
     const markEl = target?.closest?.('[data-mark-id]') as HTMLElement | null;
     const commentEl = target?.closest?.('[data-comment-id]') as HTMLElement | null;
     if (markEl || commentEl) {
@@ -821,8 +818,14 @@ const handleImageContextMenu = (event: MouseEvent) => {
             kind: markEl ? 'mark' : 'comment',
             id: (markEl ? markEl.dataset.markId : commentEl!.dataset.commentId) ?? null,
         };
-        return;
+        return true;
     }
+    return false;
+};
+
+const handleImageContextMenu = (event: MouseEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (tryOpenAnnotationContextMenu(event, target)) return;
     annotationMenu.value.visible = false;
 
     if (!extractedContent.value) return;
