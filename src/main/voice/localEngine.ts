@@ -220,36 +220,58 @@ export class LocalEngine {
   pushChunk(owner: WebContents, id: string, input: Buffer, sequence?: number): void | Promise<void> {
     const s = this.owned(owner, id);
     if (!s || s.phase === 'closed' || s.phase === 'stopping') return;
+    this.validateChunkInput(s, input);
+    if (s.capture) return this.pushCaptureChunk(s, input, sequence);
+    if (sequence !== undefined) throw new Error('Input sequence requires authorized capture');
+    s.bytes += input.length;
+    s.chunks.push(Buffer.from(input));
+  }
+
+  private validateChunkInput(s: Session, input: Buffer): void {
     if (s.phase !== 'recording' || !Buffer.isBuffer(input) || !input.length || input.length > VOICE_LIMITS.chunkBytes ||
         s.bytes + input.length > VOICE_LIMITS.audioBytes || s.chunks.length >= VOICE_LIMITS.chunks) {
       this.fail(s, 'Local voice input limit exceeded');
       throw new Error('Invalid local voice input');
     }
-    if (s.capture) {
-      if (!Number.isSafeInteger(sequence) || sequence! < 1 || sequence! > VOICE_LIMITS.chunks) throw new Error('Invalid local capture input sequence');
-      const previous = s.chunks[sequence! - 1];
-      if (previous) {
-        if (!previous.equals(input)) { this.fail(s, 'Local voice capture input conflict'); throw new Error('Local capture input conflict'); }
-        return Promise.resolve();
-      }
-      if (s.bytes + s.queuedBytes + input.length > CAPTURE_LIMITS.audioBytes) {
-        this.fail(s, 'Local voice capture input limit exceeded'); throw new Error('Local capture input limit exceeded');
-      }
-      const body = Buffer.from(input); s.queuedBytes += body.length;
-      const work = s.inputWrites.then(async () => {
-        if (s.phase === 'closed') return;
-        const stored = await s.capture!.input(sequence!, body);
-        if (stored && !s.abort.signal.aborted) { s.bytes += body.length; s.chunks.push(body); }
-      }).catch(() => {
-        this.fail(s, 'Local voice capture could not be confirmed');
-        throw new Error('Local voice capture could not be confirmed');
-      }).finally(() => { s.queuedBytes -= body.length; });
-      s.inputWrites = work.catch((): undefined => undefined);
-      return work;
+  }
+
+  private captureSequence(sequence?: number): number {
+    if (!Number.isSafeInteger(sequence) || sequence! < 1 || sequence! > VOICE_LIMITS.chunks) {
+      throw new Error('Invalid local capture input sequence');
     }
-    if (sequence !== undefined) throw new Error('Input sequence requires authorized capture');
-    s.bytes += input.length;
-    s.chunks.push(Buffer.from(input));
+    return sequence!;
+  }
+
+  private pushCaptureChunk(s: Session, input: Buffer, sequence?: number): Promise<void> {
+    const seq = this.captureSequence(sequence);
+    const previous = s.chunks[seq - 1];
+    if (previous) {
+      if (!previous.equals(input)) {
+        this.fail(s, 'Local voice capture input conflict');
+        throw new Error('Local capture input conflict');
+      }
+      return Promise.resolve();
+    }
+    if (s.bytes + s.queuedBytes + input.length > CAPTURE_LIMITS.audioBytes) {
+      this.fail(s, 'Local voice capture input limit exceeded');
+      throw new Error('Local voice capture input limit exceeded');
+    }
+    return this.queueCaptureWrite(s, input, seq);
+  }
+
+  private queueCaptureWrite(s: Session, input: Buffer, sequence: number): Promise<void> {
+    const body = Buffer.from(input);
+    s.queuedBytes += body.length;
+    const work = s.inputWrites.then(async () => {
+      if (s.phase === 'closed') return;
+      const stored = await s.capture!.input(sequence, body);
+      if (stored && !s.abort.signal.aborted) { s.bytes += body.length; s.chunks.push(body); }
+    }).catch(() => {
+      this.fail(s, 'Local voice capture could not be confirmed');
+      throw new Error('Local voice capture could not be confirmed');
+    }).finally(() => { s.queuedBytes -= body.length; });
+    s.inputWrites = work.catch((): undefined => undefined);
+    return work;
   }
   stopSession(owner: WebContents, id: string): Promise<void> {
     const s = this.owned(owner, id);
