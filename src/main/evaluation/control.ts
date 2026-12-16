@@ -17,6 +17,15 @@ const PAGE = 'data:text/html;charset=utf-8,' + encodeURIComponent('<!doctype htm
 function exact(value: unknown, names: string[]): asserts value is Record<string, unknown> {
   if (!hasExactOwnKeys(value, names)) throw new Error('Invalid evaluation request');
 }
+function checkedEvaluationChunk(chunk: unknown, bytes: number): number {
+  exact(chunk, ['size', 'sha256', 'base64']);
+  if (!Number.isSafeInteger(chunk.size) || Number(chunk.size) < 1 || Number(chunk.size) > 256 * 1024 || typeof chunk.base64 !== 'string' || chunk.base64.length > 349528) throw new Error('Invalid evaluation audio');
+  const body = Buffer.from(chunk.base64, 'base64');
+  const totalBytes = bytes + body.length;
+  if (totalBytes > 4 * 1024 * 1024 || body.length !== chunk.size || body.toString('base64') !== chunk.base64 || captureHash(body) !== chunk.sha256) throw new Error('Invalid evaluation audio');
+  return totalBytes;
+}
+
 export function checkedEvaluationInput(value: unknown, mode: string): EvaluationInput {
   exact(value, ['media_type', 'chunks', 'execution']); exact(value.execution, ['delivery', 'finish', 'evidence_mode']);
   if (typeof value.media_type !== 'string' ||
@@ -25,10 +34,7 @@ export function checkedEvaluationInput(value: unknown, mode: string): Evaluation
       (value.execution.finish !== 'stop' && value.execution.finish !== 'cancel') || value.execution.evidence_mode !== mode) throw new Error('Invalid evaluation conditions');
   let bytes = 0;
   for (const chunk of value.chunks) {
-    exact(chunk, ['size', 'sha256', 'base64']);
-    if (!Number.isSafeInteger(chunk.size) || Number(chunk.size) < 1 || Number(chunk.size) > 256 * 1024 || typeof chunk.base64 !== 'string' || chunk.base64.length > 349528) throw new Error('Invalid evaluation audio');
-    const body = Buffer.from(chunk.base64, 'base64'); bytes += body.length;
-    if (bytes > 4 * 1024 * 1024 || body.length !== chunk.size || body.toString('base64') !== chunk.base64 || captureHash(body) !== chunk.sha256) throw new Error('Invalid evaluation audio');
+    bytes = checkedEvaluationChunk(chunk, bytes);
   }
   return value as unknown as EvaluationInput;
 }
