@@ -228,20 +228,24 @@ function cancelUnfavorite() {
     // is on the next render.
 }
 
+function buildPayload() {
+    const emptyFolderScope: null | undefined = isEdit.value ? null : undefined;
+    return {
+        name: form.value.name.trim(),
+        sub: form.value.sub.trim() || undefined,
+        icon: form.value.icon.trim() || undefined,
+        folderScope: form.value.folderScope.trim() || emptyFolderScope,
+        systemPrompt: form.value.systemPrompt.trim() || undefined,
+        pinned: form.value.pinned,
+    };
+}
+
 async function handleSave() {
     if (!canSave.value) return;
     saving.value = true;
     error.value = null;
     try {
-        const emptyFolderScope: null | undefined = isEdit.value ? null : undefined;
-        const payload = {
-            name: form.value.name.trim(),
-            sub: form.value.sub.trim() || undefined,
-            icon: form.value.icon.trim() || undefined,
-            folderScope: form.value.folderScope.trim() || emptyFolderScope,
-            systemPrompt: form.value.systemPrompt.trim() || undefined,
-            pinned: form.value.pinned,
-        };
+        const payload = buildPayload();
         if (isEdit.value && props.agent) {
             await store.updateAgent(props.agent.id, payload);
         } else {
