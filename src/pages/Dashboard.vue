@@ -132,7 +132,7 @@ const filterActive = computed(() => !!(searchTerm.value && String(searchTerm.val
 
 const clearFilter = () => {
   searchTerm.value = '';
-  if (projectsComponent.value && projectsComponent.value.filterProjects) {
+  if (projectsComponent.value?.filterProjects) {
     projectsComponent.value.filterProjects('');
   }
 };
