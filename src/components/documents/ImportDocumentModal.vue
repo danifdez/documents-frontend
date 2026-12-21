@@ -260,7 +260,7 @@ const importDocuments = async () => {
     for (let i = 0; i < results.length; i++) {
       const res = results[i];
       // If the result is the status wrapper we returned above
-      if (res && res.status === 'fulfilled') {
+      if (res?.status === 'fulfilled') {
         const value = res.value;
         if (!value || value.error) {
           failureCount++;
