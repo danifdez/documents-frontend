@@ -243,7 +243,7 @@ watch(() => props.editor, (newEditor, _oldEditor) => {
         scrollListenerCleanup = null;
     }
 
-    if (newEditor && newEditor.state) {
+    if (newEditor?.state) {
         // Initial extraction
         setTimeout(() => {
             extractHeadings();
