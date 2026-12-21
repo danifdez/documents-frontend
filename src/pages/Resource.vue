@@ -803,7 +803,7 @@ const breadcrumbItems = computed(() => {
         });
     }
 
-    if (resource.value && resource.value.name) {
+    if (resource.value?.name) {
         items.push({
             name: resource.value.name
         });
