@@ -143,7 +143,7 @@ const onToolbarSendSelection = (text: string) => {
 
 const onToolbarSendToDoc = (text: string) => {
     try {
-        if (text && text.trim()) {
+        if (text?.trim()) {
             emit('send-selection-to-doc', text);
         }
     } catch (e) {
