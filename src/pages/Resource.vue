@@ -1300,7 +1300,7 @@ const handleEntityHighlight = async (entity: ResourceListEntity) => {
         extractedContent.value.highlightEntity(primaryForExtracted, extOthers);
     }
 
-    if (translatedContent.value && translatedContent.value.highlightEntity) {
+    if (translatedContent.value?.highlightEntity) {
         translatedContent.value.highlightEntity(primaryForTranslated, transOthers);
     }
 };
