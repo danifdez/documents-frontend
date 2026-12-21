@@ -51,7 +51,7 @@ const emit = defineEmits(['click']);
 const handleClick = (event: MouseEvent) => {
     emit('click', event);
 
-    if (props.href && props.href.startsWith('/') && !props.newTab && !props.to) {
+    if (props.href?.startsWith('/') && !props.newTab && !props.to) {
         event.preventDefault();
         router.push(props.href);
     }
