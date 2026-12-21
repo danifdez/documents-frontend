@@ -380,7 +380,7 @@ const renderChart = async (newResult: StatsResult | null) => {
         chartInstance = null;
     }
 
-    if (!newResult || !newResult.chartData || newResult.error) return;
+    if (!newResult?.chartData || newResult.error) return;
     if (!showDisplay.value) return;
 
     await nextTick();
