@@ -1277,7 +1277,7 @@ const handleEntityHighlight = async (entity: ResourceListEntity) => {
         if (alias.value) allNames.add(alias.value);
     }
 
-    const allNamesArray = [...allNames].filter(n => n && n.trim());
+    const allNamesArray = [...allNames].filter(n => n?.trim());
 
     // For extracted content: prioritize resource language name, then all others as fallback
     let primaryForExtracted = entity.name;
