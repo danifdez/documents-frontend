@@ -129,7 +129,7 @@ const updateActiveHeadingOnScroll = () => {
 };
 
 const extractHeadings = () => {
-    if (!props.editor || !props.editor.state) return;
+    if (!props.editor?.state) return;
 
     const newHeadings: Heading[] = [];
     const doc = props.editor.state.doc;
