@@ -1296,7 +1296,7 @@ const handleEntityHighlight = async (entity: ResourceListEntity) => {
     } catch { /* use default */ }
     const transOthers = allNamesArray.filter(n => n !== primaryForTranslated);
 
-    if (extractedContent.value && extractedContent.value.highlightEntity) {
+    if (extractedContent.value?.highlightEntity) {
         extractedContent.value.highlightEntity(primaryForExtracted, extOthers);
     }
 
