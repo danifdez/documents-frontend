@@ -517,7 +517,7 @@ const handleAddMark = async (type: MarkType = 'highlight') => {
 
         const newMark = await createMark(resourceId as string, text, 'resource', type, anchorFromEditor(text));
 
-        if (newMark && newMark.id) {
+        if (newMark?.id) {
             props.editor.commands.setTextSelection({ from, to });
             props.editor.commands.setTextMark(newMark.id, type);
 
