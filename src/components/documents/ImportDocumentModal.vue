@@ -197,7 +197,7 @@ const handleDragOver = (e: DragEvent) => {
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
   // Only set dragging if inside drop zone
-  if (dropZoneRef.value && dropZoneRef.value.contains(e.target as Node)) dragging.value = true;
+  if (dropZoneRef.value?.contains(e.target as Node)) dragging.value = true;
 };
 
 const handleDragLeave = (e: DragEvent) => {
