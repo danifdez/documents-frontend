@@ -200,7 +200,7 @@ const contextMenuStyle = computed(() => ({
 }));
 
 const activeTypeFromSelection = (): MarkType | null => {
-    if (!props.editor || !props.editor.state) return null;
+    if (!props.editor?.state) return null;
 
     if (props.editor.isActive('textMark')) {
         const attrs = props.editor.getAttributes('textMark');
