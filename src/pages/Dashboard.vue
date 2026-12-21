@@ -174,7 +174,7 @@ const onNewProject = () => {
 
 const searchProjects = (term) => {
   searchTerm.value = term;
-  if (projectsComponent.value && projectsComponent.value.filterProjects) {
+  if (projectsComponent.value?.filterProjects) {
     projectsComponent.value.filterProjects(term);
   }
 };
