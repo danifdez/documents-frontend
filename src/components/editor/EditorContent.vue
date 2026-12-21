@@ -859,7 +859,7 @@ const scrollToPosition = (position: number) => {
 
                 // Additional manual scroll adjustment to ensure proper viewport positioning
                 setTimeout(() => {
-                    if (scrollContainer && scrollContainer.scrollTop !== undefined) {
+                    if (scrollContainer?.scrollTop !== undefined) {
                         const elementRect = targetElement.getBoundingClientRect();
                         const containerRect = scrollContainer.getBoundingClientRect();
 
