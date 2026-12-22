@@ -393,7 +393,7 @@ const highlightEntity = (entityName: string, aliases: string[] = []) => {
 
     clearEntityHighlights();
 
-    const termsToHighlight = [entityName, ...(aliases || [])].filter(term => term && term.trim());
+    const termsToHighlight = [entityName, ...(aliases || [])].filter(term => term?.trim());
     if (termsToHighlight.length === 0) return;
 
     const walker = document.createTreeWalker(
