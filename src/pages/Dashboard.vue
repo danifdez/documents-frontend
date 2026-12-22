@@ -167,7 +167,7 @@ const openProjectModal = () => {
 };
 
 const onNewProject = () => {
-  if (projectsComponent.value && projectsComponent.value.loadProjects) {
+  if (projectsComponent.value?.loadProjects) {
     projectsComponent.value.loadProjects();
   }
 };
