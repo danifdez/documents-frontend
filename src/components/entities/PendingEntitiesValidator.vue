@@ -380,7 +380,7 @@ onMounted(loadData);
 
 watch(() => [props.displayMode, props.targetLanguage, props.resourceLanguage], () => {
     const lang = translationLocale.value;
-    pendingEntities.value.forEach(e => { e._editedTranslation = (e.translations && e.translations[lang]) || ''; });
+    pendingEntities.value.forEach(e => { e._editedTranslation = e.translations?.[lang] || ''; });
 });
 
 // --- Resolve merged info ---
