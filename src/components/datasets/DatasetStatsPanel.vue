@@ -277,7 +277,7 @@ const renderChart = async (newResult: StatsResult | null) => {
         chartInstance = null;
     }
 
-    if (!newResult || !newResult.chartData || newResult.chartType === 'none') return;
+    if (!newResult?.chartData || newResult.chartType === 'none') return;
     if (!showResults.value) return;
 
     await nextTick();
