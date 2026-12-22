@@ -57,13 +57,13 @@ describe('local installation hardware report', () => {
 
   it('selects the GPU bundle at the full-offload limit', () => {
     setCpu(4, 8);
-    setDisk(14.5);
+    setDisk(15.1);
     setGpu(7);
     expect(getHardwareReport()).toMatchObject({
       canInstall: true,
       blockReason: '',
       install: {
-        status: 'yes', reason: '', bundle: 'models-gpu', downloadGB: 12.5,
+        status: 'yes', reason: '', bundle: 'models-gpu', downloadGB: 13.1,
         components: ['postgres', 'backend', 'models-gpu'],
       },
     });
@@ -84,7 +84,7 @@ describe('local installation hardware report', () => {
       const report = getHardwareReport();
       expect(report.canInstall).toBe(true);
       expect(report.blockReason).toBe('');
-      expect(report.install).toMatchObject({ status: 'slow', bundle: 'models-cpu', downloadGB: 9.5 });
+      expect(report.install).toMatchObject({ status: 'slow', bundle: 'models-cpu', downloadGB: 10.1 });
       expect(report.install.reason).toContain('CPU (8 cores)');
     },
   );
@@ -105,10 +105,10 @@ describe('local installation hardware report', () => {
 
   it('accounts for download size and reserved space when the GPU fits but storage is insufficient', () => {
     setGpu(8);
-    setDisk(14.4);
+    setDisk(15);
     expect(getHardwareReport()).toMatchObject({
       canInstall: false,
-      blockReason: 'Needs ~14.5 GB of free disk space (14.4 GB available)',
+      blockReason: 'Needs ~15.1 GB of free disk space (15 GB available)',
       install: { status: 'no', bundle: 'models-gpu' },
     });
   });

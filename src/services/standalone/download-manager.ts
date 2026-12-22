@@ -596,7 +596,7 @@ export async function installModels(
 /**
  * Spawns the models service binary with --setup flag.
  * The models service downloads all required ML models:
- *  - intfloat/multilingual-e5-small (embeddings, ~470 MB)
+ *  - intfloat/multilingual-e5-base (embeddings, ~1.1 GB)
  *  - faster-whisper-small (transcription, ~460 MB)
  *  - Qwen3-8B GGUF Q5_K_M (LLM, ~5.7 GB)
  */
