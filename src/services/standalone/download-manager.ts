@@ -768,7 +768,9 @@ async function extractTarGz(
         return true;
       },
     });
-    while (!(await chunks.next()).done) { /* Drain padding and verify the gzip trailer. */ }
+    for await (const chunk of { [Symbol.asyncIterator]: () => ({ next: () => chunks.next() }) }) {
+      void chunk; // Drain padding and verify the gzip trailer.
+    }
   });
 }
 
