@@ -751,7 +751,7 @@ const { entries: tocEntries } = useTocWithReadingPoints(
 );
 
 const goToReadingPoint = (point: ReadingPoint) => {
-    if (translatedContent.value && translatedContent.value.openReadingPoint) {
+    if (translatedContent.value?.openReadingPoint) {
         translatedContent.value.openReadingPoint(point);
     }
     if (extractedContent.value && extractedContent.value.openReadingPoint) {
