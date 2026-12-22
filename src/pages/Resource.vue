@@ -1441,7 +1441,7 @@ const handleToolbarSendSelection = async (text: string) => {
 
 // Handle summarize action from selection against the workspace document.
 const handleSummarizeSelection = async (text: string) => {
-    if (!text || !text.trim()) return;
+    if (!text?.trim()) return;
 
     try {
         const { document, created } = await ensureWorkspace();
