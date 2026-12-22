@@ -640,7 +640,7 @@ const findAndHighlightCommentMark = (commentId: string) => {
 };
 
 const removeCommentMark = (commentId: string) => {
-  if (!editorContentRef.value || !editorContentRef.value.editor) return;
+  if (!editorContentRef.value?.editor) return;
 
   const editor = editorContentRef.value.editor;
   const doc = editor.state.doc;
