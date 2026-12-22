@@ -219,7 +219,7 @@ const handleAddComment = () => {
 
     const range = windowSelection.getRangeAt(0);
 
-    if (!extractedContent.value || !extractedContent.value.contains(range.commonAncestorContainer)) {
+    if (!extractedContent.value?.contains(range.commonAncestorContainer)) {
         return;
     }
 
