@@ -141,7 +141,7 @@ const extractHeadings = () => {
                 const text = node.textContent ? node.textContent.trim() : '';
 
                 if (text) {
-                    const level = node.attrs && node.attrs.level ? node.attrs.level : 1;
+                    const level = node.attrs?.level ? node.attrs.level : 1;
                     const id = generateHeadingId(text);
 
                     newHeadings.push({
