@@ -268,7 +268,7 @@ const importDocuments = async () => {
         } else {
           successCount++;
         }
-      } else if (res && res.status === 'rejected') {
+      } else if (res?.status === 'rejected') {
         failureCount++;
         notification.error(`Failed to import: ${selectedFiles.value[i]?.name ?? 'unknown'}`, { title: (res.reason as Error)?.message ?? 'Upload failed' });
       }
