@@ -53,7 +53,7 @@
     "vite": "8.4.5",
     "vitest": "5.1.2",
     "vue-eslint-parser": "10.5.1",
-    "vue-tsc": "3.4.3"
+    "vue-tsc": "3.4.4"
   },
   "keywords": [],
   "author": "node",
