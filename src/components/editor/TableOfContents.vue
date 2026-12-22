@@ -178,7 +178,7 @@ const scrollToHeading = (heading: TocHeadingLike) => {
 
     // Additional fallback scroll mechanism
     setTimeout(() => {
-        if (props.editor && props.editor.view) {
+        if (props.editor?.view) {
             try {
                 // Alternative approach: find the heading by text content
                 const editorElement = props.editor.view.dom;
