@@ -538,7 +538,7 @@ const handleAddMark = async (data: { text: string; from: number; to: number; typ
             anchorFromContainer(data.text),
         );
 
-        if (newMark && newMark.id) {
+        if (newMark?.id) {
             wrapTextWithMark(data.text, newMark.id, type);
             await saveModifiedContent();
         }
