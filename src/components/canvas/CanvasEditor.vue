@@ -239,7 +239,7 @@ function addRelationshipEdges(
 
 const drawRelationships = async (nodeId: string) => {
   const sourceNode = findNode(nodeId);
-  if (!sourceNode || sourceNode.type !== 'entityGraph') return;
+  if (sourceNode?.type !== 'entityGraph') return;
 
   const entityName = sourceNode.data.entityName;
   if (!entityName) return;
