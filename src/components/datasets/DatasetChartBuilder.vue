@@ -374,11 +374,25 @@ const handleGenerate = () => {
 };
 
 // Chart rendering
-const renderChart = async (newResult: StatsResult | null) => {
+const destroyChartInstance = () => {
     if (chartInstance) {
         chartInstance.destroy();
         chartInstance = null;
     }
+};
+
+const chartScales = (result: StatsResult) => {
+    if (result.chartType === 'pie') {
+        return {};
+    }
+    return {
+        x: { title: { display: true, text: result.xLabel || '' } },
+        y: { title: { display: true, text: result.yLabel || '' } },
+    };
+};
+
+const renderChart = async (newResult: StatsResult | null) => {
+    destroyChartInstance();
 
     if (!newResult?.chartData || newResult.error) return;
     if (!showDisplay.value) return;
@@ -392,10 +406,7 @@ const renderChart = async (newResult: StatsResult | null) => {
     const configuration = datasetChartConfiguration(newResult);
     if (!configuration) return;
     configuration.options = { responsive: true, maintainAspectRatio: false };
-    configuration.options.scales = newResult.chartType === 'pie' ? {} : {
-        x: { title: { display: true, text: newResult.xLabel || '' } },
-        y: { title: { display: true, text: newResult.yLabel || '' } },
-    };
+    configuration.options.scales = chartScales(newResult);
     chartInstance = new Chart(ctx, configuration);
 };
 
