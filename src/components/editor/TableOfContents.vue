@@ -137,7 +137,7 @@ const extractHeadings = () => {
     try {
         // Use descendants method which is the standard way in ProseMirror
         doc.descendants((node, pos) => {
-            if (node.type && node.type.name === 'heading') {
+            if (node.type?.name === 'heading') {
                 const text = node.textContent ? node.textContent.trim() : '';
 
                 if (text) {
