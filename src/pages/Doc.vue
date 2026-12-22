@@ -442,7 +442,7 @@ const loadDocumentData = async () => {
       if (threadId) {
         thread.value = await loadThread(String(threadId));
 
-        if (thread.value && thread.value.project) {
+        if (thread.value?.project) {
           projectId = relationId(thread.value.project) ?? projectId;
         }
       }
