@@ -246,7 +246,7 @@ const handleCellClick = (i: number, j: number) => {
 
 // Render scatter when correlation result comes through
 watch(() => props.result, async (newResult) => {
-    if (newResult && newResult.operation === 'correlation' && newResult.chartData?.points) {
+    if (newResult?.operation === 'correlation' && newResult.chartData?.points) {
         scatterResult.value = newResult;
         if (scatterChart) { scatterChart.destroy(); scatterChart = null; }
         await nextTick();
