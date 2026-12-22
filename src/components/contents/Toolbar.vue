@@ -204,7 +204,7 @@ const activeTypeFromSelection = (): MarkType | null => {
 
     if (props.editor.isActive('textMark')) {
         const attrs = props.editor.getAttributes('textMark');
-        return attrs && attrs.markId ? (attrs.markType || 'highlight') : null;
+        return attrs?.markId ? (attrs.markType || 'highlight') : null;
     }
 
     return null;
