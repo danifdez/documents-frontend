@@ -388,7 +388,7 @@ const fetchConfirmedEntity = async (id: number) => { try { return await fetchEnt
 const fetchPendingEntityById = async (id: number) => { try { return await fetchPendingEntity(id); } catch { return null; } };
 
 const resolveMergedInfo = async (entity: PendingEntity) => {
-    if (!entity || entity.status !== 'merged' || !entity.mergedTargetId) return;
+    if (entity?.status !== 'merged' || !entity.mergedTargetId) return;
     try {
         const fetched = entity.mergedTargetType === 'pending'
             ? (pendingEntities.value.find(p => p.id === entity.mergedTargetId) || await fetchPendingEntityById(entity.mergedTargetId))
