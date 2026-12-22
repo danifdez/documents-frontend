@@ -194,7 +194,7 @@ const handleFileSelect = (e: Event) => {
 
 const handleDrop = (e: DragEvent) => {
     const file = e.dataTransfer?.files?.[0];
-    if (file && file.name.endsWith('.csv')) {
+    if (file?.name.endsWith('.csv')) {
         selectedFile.value = file;
     }
 };
