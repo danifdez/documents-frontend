@@ -153,7 +153,7 @@ const onToolbarSendToDoc = (text: string) => {
 
 const onToolbarSummarizeSelection = (text: string) => {
     try {
-        if (text && text.trim()) {
+        if (text?.trim()) {
             emit('summarize-selection', text);
         }
     } catch (e) {
