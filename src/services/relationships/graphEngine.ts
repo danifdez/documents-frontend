@@ -261,6 +261,91 @@ function graphHighlights(links: SimLink[], opts: DrawGraphOptions) {
     return { sel, highlightNodes, highlightEdges };
 }
 
+function edgePairKey(l: SimLink): string {
+    return Math.min(l.source, l.target) + '-' + Math.max(l.source, l.target);
+}
+function isEdgeActive(hasSelection: boolean, highlightEdges: Set<number>, li: number): boolean {
+    return !hasSelection || highlightEdges.has(li);
+}
+function edgeAlphas(isActive: boolean): { edgeAlpha: number; arrowAlpha: number; labelAlpha: number } {
+    return isActive
+        ? { edgeAlpha: 0.4, arrowAlpha: 0.5, labelAlpha: 1 }
+        : { edgeAlpha: 0.06, arrowAlpha: 0.08, labelAlpha: 0.15 };
+}
+function edgeCurve(total: number, idx: number): number {
+    return total > 1 ? (idx - (total - 1) / 2) * 40 : 0;
+}
+function drawEdgePath(
+    ctx: CanvasRenderingContext2D,
+    s: SimNode,
+    t: SimNode,
+    cpx: number,
+    cpy: number,
+    curveAmount: number,
+    isActive: boolean,
+    edgeAlpha: number,
+    l: SimLink,
+): void {
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    if (curveAmount !== 0) {
+        ctx.quadraticCurveTo(cpx, cpy, t.x, t.y);
+    } else {
+        ctx.lineTo(t.x, t.y);
+    }
+    ctx.strokeStyle = `rgba(148,163,184,${edgeAlpha})`;
+    ctx.lineWidth = isActive ? Math.min(2.5, 1 + l.weight) : 1;
+    ctx.stroke();
+}
+function drawEdgeArrow(
+    ctx: CanvasRenderingContext2D,
+    t: SimNode,
+    dx: number,
+    dy: number,
+    cpx: number,
+    cpy: number,
+    curveAmount: number,
+    arrowAlpha: number,
+): void {
+    let arrowAngle: number;
+    if (curveAmount !== 0) {
+        arrowAngle = Math.atan2(t.y - cpy, t.x - cpx);
+    } else {
+        arrowAngle = Math.atan2(dy, dx);
+    }
+    const arrowLen = 10;
+    const ex = t.x - Math.cos(arrowAngle) * (t.radius + 3);
+    const ey = t.y - Math.sin(arrowAngle) * (t.radius + 3);
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - arrowLen * Math.cos(arrowAngle - 0.3), ey - arrowLen * Math.sin(arrowAngle - 0.3));
+    ctx.lineTo(ex - arrowLen * Math.cos(arrowAngle + 0.3), ey - arrowLen * Math.sin(arrowAngle + 0.3));
+    ctx.closePath();
+    ctx.fillStyle = `rgba(148,163,184,${arrowAlpha})`;
+    ctx.fill();
+}
+function drawEdgeLabel(
+    ctx: CanvasRenderingContext2D,
+    s: SimNode,
+    t: SimNode,
+    cpx: number,
+    cpy: number,
+    curveAmount: number,
+    labelAlpha: number,
+    mutedColor: string,
+    l: SimLink,
+): void {
+    const labelX = curveAmount !== 0 ? (s.x + 2 * cpx + t.x) / 4 : (s.x + t.x) / 2;
+    const labelY = curveAmount !== 0 ? (s.y + 2 * cpy + t.y) / 4 : (s.y + t.y) / 2;
+    ctx.globalAlpha = labelAlpha;
+    ctx.fillStyle = mutedColor;
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    const lbl = l.predicate.replaceAll('_', ' ');
+    ctx.fillText(lbl.length > 24 ? lbl.slice(0, 23) + '…' : lbl, labelX, labelY - 4);
+    ctx.globalAlpha = 1;
+}
 function drawEdges(
     ctx: CanvasRenderingContext2D,
     nodes: SimNode[],
@@ -273,63 +358,30 @@ function drawEdges(
     const edgePairCount = new Map<string, number>();
     const edgePairIndex = new Map<string, number>();
     for (const l of links) {
-        const key = Math.min(l.source, l.target) + '-' + Math.max(l.source, l.target);
+        const key = edgePairKey(l);
         edgePairCount.set(key, (edgePairCount.get(key) || 0) + 1);
     }
     links.forEach((l, li) => {
-        const key = Math.min(l.source, l.target) + '-' + Math.max(l.source, l.target);
+        const key = edgePairKey(l);
         const idx = edgePairIndex.get(key) || 0;
         edgePairIndex.set(key, idx + 1);
         const total = edgePairCount.get(key) || 1;
 
-        const isActive = !hasSelection || highlightEdges.has(li);
-        const edgeAlpha = isActive ? 0.4 : 0.06;
-        const arrowAlpha = isActive ? 0.5 : 0.08;
-        const labelAlpha = isActive ? 1 : 0.15;
+        const isActive = isEdgeActive(hasSelection, highlightEdges, li);
+        const { edgeAlpha, arrowAlpha, labelAlpha } = edgeAlphas(isActive);
 
         const s = nodes[l.source], t = nodes[l.target];
         const dx = t.x - s.x, dy = t.y - s.y, dist = Math.hypot(dx, dy) || 1;
 
         // Perpendicular offset for parallel edges
         const nx = -dy / dist, ny = dx / dist;
-        const curveAmount = total > 1 ? (idx - (total - 1) / 2) * 40 : 0;
+        const curveAmount = edgeCurve(total, idx);
         const cpx = (s.x + t.x) / 2 + nx * curveAmount;
         const cpy = (s.y + t.y) / 2 + ny * curveAmount;
 
-        // Draw curved edge
-        ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        if (curveAmount !== 0) {
-            ctx.quadraticCurveTo(cpx, cpy, t.x, t.y);
-        } else {
-            ctx.lineTo(t.x, t.y);
-        }
-        ctx.strokeStyle = `rgba(148,163,184,${edgeAlpha})`; ctx.lineWidth = isActive ? Math.min(2.5, 1 + l.weight) : 1; ctx.stroke();
-
-        // Arrow
-        let arrowAngle: number;
-        if (curveAmount !== 0) {
-            arrowAngle = Math.atan2(t.y - cpy, t.x - cpx);
-        } else {
-            arrowAngle = Math.atan2(dy, dx);
-        }
-        const arrowLen = 10;
-        const ex = t.x - Math.cos(arrowAngle) * (t.radius + 3);
-        const ey = t.y - Math.sin(arrowAngle) * (t.radius + 3);
-        ctx.beginPath(); ctx.moveTo(ex, ey);
-        ctx.lineTo(ex - arrowLen * Math.cos(arrowAngle - 0.3), ey - arrowLen * Math.sin(arrowAngle - 0.3));
-        ctx.lineTo(ex - arrowLen * Math.cos(arrowAngle + 0.3), ey - arrowLen * Math.sin(arrowAngle + 0.3));
-        ctx.closePath(); ctx.fillStyle = `rgba(148,163,184,${arrowAlpha})`; ctx.fill();
-
-        // Label
-        const labelX = curveAmount !== 0 ? (s.x + 2 * cpx + t.x) / 4 : (s.x + t.x) / 2;
-        const labelY = curveAmount !== 0 ? (s.y + 2 * cpy + t.y) / 4 : (s.y + t.y) / 2;
-        ctx.globalAlpha = labelAlpha;
-        ctx.fillStyle = mutedColor;
-        ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-        const lbl = l.predicate.replaceAll('_', ' ');
-        ctx.fillText(lbl.length > 24 ? lbl.slice(0, 23) + '…' : lbl, labelX, labelY - 4);
-        ctx.globalAlpha = 1;
+        drawEdgePath(ctx, s, t, cpx, cpy, curveAmount, isActive, edgeAlpha, l);
+        drawEdgeArrow(ctx, t, dx, dy, cpx, cpy, curveAmount, arrowAlpha);
+        drawEdgeLabel(ctx, s, t, cpx, cpy, curveAmount, labelAlpha, mutedColor, l);
     });
 }
 
