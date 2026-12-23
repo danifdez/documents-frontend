@@ -445,21 +445,37 @@ async function refreshEntityTranslation(entity: PendingEntity): Promise<void> {
     } catch { }
 }
 
+const buildPendingEntityUpdate = (entity: PendingEntity) => ({
+    name: entity.name,
+    description: entity.description || undefined,
+    entityTypeId: entity.entityType?.id,
+    scope: entity.scope,
+    aliases: entity.aliases?.filter(a => a.value.trim() !== '')
+});
+
+const buildTranslationUpdate = (entity: PendingEntity) => {
+    const locale = translationLocale.value;
+    const translations = entity.translations ? { ...entity.translations } : {};
+    translations[locale] = (entity as PendingEntityWithEdit)._editedTranslation || '';
+    return translations;
+};
+
+const isRenameCandidate = (entity: PendingEntity, originalName: string | undefined): boolean =>
+    Boolean(originalName && originalName !== entity.name);
+
 const saveEntity = async (entity: PendingEntity, isTranslation = false) => {
     isSaving.value = entity.id;
     try {
         if (entity.isConfirmed) {
             await updateEntity(entity.id, { name: entity.name, description: entity.description || undefined });
         } else if (isTranslation) {
-            const locale = translationLocale.value;
-            const translations = entity.translations ? { ...entity.translations } : {};
-            translations[locale] = (entity as PendingEntityWithEdit)._editedTranslation || '';
+            const translations = buildTranslationUpdate(entity);
             await updatePendingEntity(entity.id, { translations });
             entity.translations = translations;
         } else {
             const originalName = originalEntityNames.get(entity.id);
             let nameChanged = false;
-            if (originalName && originalName !== entity.name) {
+            if (isRenameCandidate(entity, originalName)) {
                 nameChanged = true;
                 const duplicate = await checkForDuplicates(entity, entity.name);
                 if (duplicate) {
@@ -469,11 +485,7 @@ const saveEntity = async (entity: PendingEntity, isTranslation = false) => {
                 }
                 originalEntityNames.set(entity.id, entity.name);
             }
-            await updatePendingEntity(entity.id, {
-                name: entity.name, description: entity.description || undefined,
-                entityTypeId: entity.entityType?.id, scope: entity.scope,
-                aliases: entity.aliases?.filter(a => a.value.trim() !== '')
-            });
+            await updatePendingEntity(entity.id, buildPendingEntityUpdate(entity));
             if (nameChanged) await refreshEntityTranslation(entity);
         }
     } catch { } finally { isSaving.value = null; }
