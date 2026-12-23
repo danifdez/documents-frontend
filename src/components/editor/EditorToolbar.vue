@@ -614,17 +614,21 @@ const handleTableButton = () => {
 const runTableCommand = (command: TableCommand) => {
   if (!props.editor) return;
   const chain = props.editor.chain().focus();
-  switch (command) {
-    case 'addRowBefore': chain.addRowBefore().run(); break;
-    case 'addRowAfter': chain.addRowAfter().run(); break;
-    case 'deleteRow': chain.deleteRow().run(); break;
-    case 'addColumnBefore': chain.addColumnBefore().run(); break;
-    case 'addColumnAfter': chain.addColumnAfter().run(); break;
-    case 'deleteColumn': chain.deleteColumn().run(); break;
-    case 'mergeCells': chain.mergeCells().run(); break;
-    case 'splitCell': chain.splitCell().run(); break;
-    case 'toggleHeaderRow': chain.toggleHeaderRow().run(); break;
-    case 'deleteTable': chain.deleteTable().run(); break;
+  const tableActions = new Map<TableCommand, () => void>([
+    ['addRowBefore', () => { chain.addRowBefore().run(); }],
+    ['addRowAfter', () => { chain.addRowAfter().run(); }],
+    ['deleteRow', () => { chain.deleteRow().run(); }],
+    ['addColumnBefore', () => { chain.addColumnBefore().run(); }],
+    ['addColumnAfter', () => { chain.addColumnAfter().run(); }],
+    ['deleteColumn', () => { chain.deleteColumn().run(); }],
+    ['mergeCells', () => { chain.mergeCells().run(); }],
+    ['splitCell', () => { chain.splitCell().run(); }],
+    ['toggleHeaderRow', () => { chain.toggleHeaderRow().run(); }],
+    ['deleteTable', () => { chain.deleteTable().run(); }],
+  ]);
+  const action = tableActions.get(command);
+  if (action) {
+    action();
   }
   closeDropdown();
 };
