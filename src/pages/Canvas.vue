@@ -813,6 +813,11 @@ const breadcrumbItems = computed(() => {
   return items;
 });
 
+const resolveThreadId = () => {
+  const storedThread = canvasData.value.thread;
+  return route.query.threadId || (typeof storedThread === 'object' ? storedThread?.id : storedThread);
+};
+
 onMounted(async () => {
   const id = route.params.id;
 
@@ -820,8 +825,7 @@ onMounted(async () => {
     canvasData.value = await loadCanvas(String(id));
   }
 
-  const storedThread = canvasData.value.thread;
-  const threadId = route.query.threadId || (typeof storedThread === 'object' ? storedThread?.id : storedThread);
+  const threadId = resolveThreadId();
   let projectId = route.query.projectId || projectStore.currentProject.id;
 
   try {
