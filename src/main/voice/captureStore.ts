@@ -177,12 +177,20 @@ interface CaptureCall {
   sent?: boolean;
 }
 
+function captureCallInputMatches(
+  input: Record<string, unknown> | null | undefined,
+  audio: Buffer,
+  observed: Buffer[],
+): boolean {
+  if (input?.sha256 !== captureHash(audio)) return false;
+  return input.bytes === audio.length && input.chunks === observed.length;
+}
+
 function checkCallStarted(calls: Map<number, CaptureCall>, value: Record<string, unknown>, observed: Buffer[]) {
-  const input = value.input as Record<string, unknown> | undefined;
+  const input = value.input as Record<string, unknown> | null | undefined;
   const audio = Buffer.concat(observed);
   if (value.index !== calls.size + 1 || calls.size >= 128 || typeof value.final !== 'boolean' ||
-      value.nativeRequested !== (audio.length > 0) || input?.sha256 !== captureHash(audio) ||
-      input.bytes !== audio.length || input.chunks !== observed.length) throw new Error('Local capture call input differs');
+      value.nativeRequested !== (audio.length > 0) || !captureCallInputMatches(input, audio, observed)) throw new Error('Local capture call input differs');
   const parameters = value.parameters as Record<string, unknown> | undefined;
   const detailRequested = parameters?.format === 'detail';
   if (parameters && Object.hasOwn(parameters, 'format') && (!detailRequested || !value.nativeRequested)) {
