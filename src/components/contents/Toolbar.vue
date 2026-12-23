@@ -337,26 +337,32 @@ const closeContextMenu = () => {
     lookupTab.value = null;
 };
 
+const keyboardShortcuts = [
+    {
+        matches: (event: KeyboardEvent) =>
+            event.ctrlKey && event.key === 'h' && !event.shiftKey,
+        run: () => handleAddMark('highlight'),
+    },
+    {
+        matches: (event: KeyboardEvent) =>
+            event.ctrlKey && event.shiftKey && event.key === 'C',
+        run: () => handleAddComment(),
+    },
+    {
+        matches: (event: KeyboardEvent) =>
+            event.ctrlKey && event.altKey && (event.key === 's' || event.key === 'S'),
+        run: () => handleContextMenuAction('summarize'),
+    },
+];
+
 const handleKeyboardShortcut = (event: KeyboardEvent) => {
-    // Ctrl+H for Highlight
-    if (event.ctrlKey && event.key === 'h' && !event.shiftKey) {
-        event.preventDefault();
-        handleAddMark('highlight');
+    const shortcut = keyboardShortcuts.find(entry => entry.matches(event));
+    if (!shortcut) {
         return;
     }
 
-    // Ctrl+Shift+C for Comment
-    if (event.ctrlKey && event.shiftKey && event.key === 'C') {
-        event.preventDefault();
-        handleAddComment();
-        return;
-    }
-
-    // Ctrl+Alt+S for Summarize selection
-    if (event.ctrlKey && event.altKey && (event.key === 's' || event.key === 'S')) {
-        event.preventDefault();
-        handleContextMenuAction('summarize');
-    }
+    event.preventDefault();
+    shortcut.run();
 };
 
 const updateMarkActiveStatus = () => {
