@@ -898,26 +898,34 @@ const breadcrumbItems = computed(() => {
   return items;
 });
 
+const applyLoadedTimeline = (data: Awaited<ReturnType<typeof loadTimeline>>) => {
+  timelineData.value = {
+    ...data,
+    timelineData: data.timelineData || [],
+    epochs: data.epochs || [],
+    notes: data.notes || '',
+    layoutType: data.layoutType || 'horizontal',
+    axisBreaks: data.axisBreaks || false,
+  };
+};
+
+const initNewTimeline = (projectId: string) => {
+  timelineData.value = {
+    name: '', timelineData: [], epochs: [], notes: '',
+    layoutType: 'horizontal', axisBreaks: false,
+    project: projectId ? { id: Number(projectId) } : null,
+  };
+};
+
 onMounted(async () => {
   const id = route.params.id as string;
   const projectId = route.query.projectId as string;
 
   if (!isNewTimeline.value) {
     const data = await loadTimeline(id);
-    timelineData.value = {
-      ...data,
-      timelineData: data.timelineData || [],
-      epochs: data.epochs || [],
-      notes: data.notes || '',
-      layoutType: data.layoutType || 'horizontal',
-      axisBreaks: data.axisBreaks || false,
-    };
+    applyLoadedTimeline(data);
   } else {
-    timelineData.value = {
-      name: '', timelineData: [], epochs: [], notes: '',
-      layoutType: 'horizontal', axisBreaks: false,
-      project: projectId ? { id: Number(projectId) } : null,
-    };
+    initNewTimeline(projectId);
   }
 
   const resolvedProjectId = timelineData.value.project?.id || (projectId ? Number(projectId) : projectStore.currentProject?.id);
