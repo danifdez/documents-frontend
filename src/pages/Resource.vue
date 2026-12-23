@@ -897,14 +897,28 @@ const focusEvidenceFromRoute = async () => {
     extractedContent.value?.focusEvidence?.(evidence);
 };
 
+const applyResourceOverviewMode = (data: Awaited<ReturnType<typeof loadResource>>) => {
+    if (data.summary?.trim().length) {
+        displayMode.value = 'overview';
+    }
+};
+
+const applyResourceContentDisplayMode = (data: Awaited<ReturnType<typeof loadResource>>) => {
+    if (!data.content || data.content.trim().length === 0 ||
+        (data.mimeType && data.mimeType.startsWith('video/'))) {
+        displayMode.value = 'raw';
+    }
+};
+
+const shouldLoadRawHtmlPreview = () =>
+    isPreviewableHtmlFile.value && displayMode.value === 'raw';
+
 const loadResourceDetails = async () => {
     try {
         const data = await loadResource(resourceId.value);
         resource.value = data;
 
-        if (data.summary?.trim().length) {
-            displayMode.value = 'overview';
-        }
+        applyResourceOverviewMode(data);
 
         // If pending confirmation (status = 'extracted'), always load raw HTML content for comparison
         if (data.status === 'extracted') {
@@ -931,12 +945,9 @@ const loadResourceDetails = async () => {
 
         await checkPendingEntities();
 
-        if (!data.content || data.content.trim().length === 0 ||
-            (data.mimeType && data.mimeType.startsWith('video/'))) {
-            displayMode.value = 'raw';
-        }
+        applyResourceContentDisplayMode(data);
 
-        if (isPreviewableHtmlFile.value && displayMode.value === 'raw') {
+        if (shouldLoadRawHtmlPreview()) {
             await loadRawHtmlContent();
         }
         await focusEvidenceFromRoute();
