@@ -16,29 +16,42 @@ function scatterConfiguration(data: DatasetChartData, label: string): ChartConfi
     };
 }
 
+type UnsupportedChartType = 'none' | 'box' | 'heatmap' | 'stacked_bar';
+
+function isUnsupportedChartType(chartType: DatasetChartType): chartType is UnsupportedChartType {
+    return chartType === 'none' || chartType === 'box' || chartType === 'heatmap' || chartType === 'stacked_bar';
+}
+
+function seriesBackgroundColor(labels: string[], coloredSlices: boolean): string | string[] {
+    if (!coloredSlices) return 'rgba(99, 102, 241, 0.6)';
+    return labels.map((_, index) => `hsla(${index * 360 / labels.length}, 70%, 60%, 0.7)`);
+}
+
+function seriesLineStyle(chartType: DatasetChartType) {
+    if (chartType === 'line') {
+        return { borderColor: 'rgba(99, 102, 241, 0.8)', borderWidth: 2, fill: false, tension: 0.3 };
+    }
+    return { borderWidth: 1 };
+}
+
 export function seriesConfiguration(
     chartType: DatasetChartType | undefined,
     data: DatasetChartData,
     label: string,
     colorDoughnut = false,
 ): ChartConfiguration | undefined {
-    if (!chartType || chartType === 'none' || chartType === 'box' || chartType === 'heatmap' || chartType === 'stacked_bar') {
+    if (!chartType || isUnsupportedChartType(chartType)) {
         return undefined;
     }
     if (!data.labels || !data.values) return undefined;
 
     const labels = data.labels;
     const coloredSlices = chartType === 'pie' || (colorDoughnut && chartType === 'doughnut');
-    const backgroundColor = coloredSlices
-        ? labels.map((_, index) => `hsla(${index * 360 / labels.length}, 70%, 60%, 0.7)`)
-        : 'rgba(99, 102, 241, 0.6)';
-    const lineStyle = chartType === 'line'
-        ? { borderColor: 'rgba(99, 102, 241, 0.8)', borderWidth: 2, fill: false, tension: 0.3 }
-        : { borderWidth: 1 };
+    const backgroundColor = seriesBackgroundColor(labels, coloredSlices);
 
     return {
         type: chartType === 'histogram' ? 'bar' : chartType,
-        data: { labels, datasets: [{ label, data: data.values, backgroundColor, ...lineStyle }] },
+        data: { labels, datasets: [{ label, data: data.values, backgroundColor, ...seriesLineStyle(chartType) }] },
     };
 }
 
