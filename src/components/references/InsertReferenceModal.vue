@@ -221,27 +221,28 @@ const formatCreatorsShort = (creators: ZoteroCreator[] | null): string => {
 };
 
 // Build label for the item
+const buildBibliographyLabel = (item: SearchResult): string => {
+    let entry = props.entries.find(e => String(e.id) === item.id);
+    if (!entry && item.meta) {
+        entry = {
+            id: Number(item.id),
+            title: item.name,
+            creators: item.meta.creators ?? null,
+            year: item.meta.year ?? null,
+            citeKey: null,
+            entryType: item.meta.entryType ?? 'misc',
+        } as BibliographyEntry;
+    }
+    if (!entry) return item.name;
+    const bibIndex = props.existingRefIds.includes(item.id)
+        ? props.existingRefIds.indexOf(item.id) + 1
+        : props.existingRefIds.length + 1;
+    return formatInlineCitation(entry, props.citationStyle, bibIndex);
+};
+
 const buildLabel = (item: SearchResult): string => {
     if (item.type === 'bibliography') {
-        // Try local entries first, fallback to building from search meta
-        let entry = props.entries.find(e => String(e.id) === item.id);
-        if (!entry && item.meta) {
-            entry = {
-                id: Number(item.id),
-                title: item.name,
-                creators: item.meta.creators ?? null,
-                year: item.meta.year ?? null,
-                citeKey: null,
-                entryType: item.meta.entryType ?? 'misc',
-            } as BibliographyEntry;
-        }
-        if (entry) {
-            const bibIndex = props.existingRefIds.includes(item.id)
-                ? props.existingRefIds.indexOf(item.id) + 1
-                : props.existingRefIds.length + 1;
-            return formatInlineCitation(entry, props.citationStyle, bibIndex);
-        }
-        return item.name;
+        return buildBibliographyLabel(item);
     }
     if (item.type === 'mark') {
         return item.content || item.name;
