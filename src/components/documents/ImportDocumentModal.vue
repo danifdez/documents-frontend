@@ -231,6 +231,49 @@ const handleDrop = (e: DragEvent) => {
   if (files.length) addFiles(files);
 };
 
+const uploadSelectedFiles = () => {
+  const uploadPromises = selectedFiles.value.map(file => {
+    return (async () => {
+      try {
+        const r = await uploadFile(file);
+        processedCount.value++;
+        return { status: 'fulfilled' as const, value: r };
+      } catch (err) {
+        processedCount.value++;
+        notification.error(`Error importing document: ${file.name}`, { title: (err as Error).message || 'Failed to import document' });
+        return { status: 'rejected' as const, reason: err };
+      }
+    })();
+  });
+
+  return Promise.all(uploadPromises);
+};
+
+const summarizeImportResults = (
+  results: Awaited<ReturnType<typeof uploadSelectedFiles>>
+) => {
+  let successCount = 0;
+  let failureCount = 0;
+
+  for (let i = 0; i < results.length; i++) {
+    const res = results[i];
+    if (res?.status === 'fulfilled') {
+      const value = res.value;
+      if (!value || value.error) {
+        failureCount++;
+        notification.error(`Failed to import: ${selectedFiles.value[i]?.name ?? 'unknown'}`, { title: value?.error ?? 'Upload failed' });
+      } else {
+        successCount++;
+      }
+    } else if (res?.status === 'rejected') {
+      failureCount++;
+      notification.error(`Failed to import: ${selectedFiles.value[i]?.name ?? 'unknown'}`, { title: (res.reason as Error)?.message ?? 'Upload failed' });
+    }
+  }
+
+  return { successCount, failureCount };
+};
+
 const importDocuments = async () => {
   if (selectedFiles.value.length === 0) return;
 
@@ -238,47 +281,12 @@ const importDocuments = async () => {
   processedCount.value = 0;
 
   try {
-    const uploadPromises = selectedFiles.value.map(file => {
-      return (async () => {
-        try {
-          const r = await uploadFile(file);
-          processedCount.value++;
-          return { status: 'fulfilled' as const, value: r };
-        } catch (err) {
-          processedCount.value++;
-          notification.error(`Error importing document: ${file.name}`, { title: (err as Error).message || 'Failed to import document' });
-          return { status: 'rejected' as const, reason: err };
-        }
-      })();
-    });
+    const results = await uploadSelectedFiles();
+    const { successCount, failureCount } = summarizeImportResults(results);
 
-    const results = await Promise.all(uploadPromises);
-
-    // Process results from the upload promises - check for 'error' in resolved values
-    let successCount = 0;
-    let failureCount = 0;
-    for (let i = 0; i < results.length; i++) {
-      const res = results[i];
-      // If the result is the status wrapper we returned above
-      if (res?.status === 'fulfilled') {
-        const value = res.value;
-        if (!value || value.error) {
-          failureCount++;
-          notification.error(`Failed to import: ${selectedFiles.value[i]?.name ?? 'unknown'}`, { title: value?.error ?? 'Upload failed' });
-        } else {
-          successCount++;
-        }
-      } else if (res?.status === 'rejected') {
-        failureCount++;
-        notification.error(`Failed to import: ${selectedFiles.value[i]?.name ?? 'unknown'}`, { title: (res.reason as Error)?.message ?? 'Upload failed' });
-      }
-    }
-
-    // Show summary notification
     if (successCount > 0) notification.success(`${successCount} of ${selectedFiles.value.length} documents imported successfully`);
     if (failureCount > 0) notification.warning(`${failureCount} documents could not be imported`);
 
-    // Reset and close modal
     selectedFiles.value = [];
     emit('documents:imported');
     emit('update:modelValue', false);
