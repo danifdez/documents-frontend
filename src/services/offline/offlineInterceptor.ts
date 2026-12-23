@@ -223,6 +223,29 @@ export function registerOfflineInterceptors(apiClient: AxiosInstance) {
     },
   );
 
+  type OfflineWorkspace = ReturnType<typeof getActiveWorkspaceId> | NonNullable<OfflineRequestConfig['workspaceId']>;
+
+  const isBinaryResponse = (
+    response: { config: OfflineRequestConfig },
+  ): boolean =>
+    response.config.responseType === 'blob' || response.config.responseType === 'arraybuffer';
+
+  const cacheGetResponse = (
+    response: { data: unknown; status: number; config: OfflineRequestConfig },
+    originatingWorkspace: OfflineWorkspace,
+  ): void => {
+    if (response.config.method === 'get' && response.status >= 200 && response.status < 300) {
+      const url = response.config.url || '';
+      const skipCache = response.config.headers?.['x-offline-skip-cache'] === '1';
+      const isBinary = isBinaryResponse(response);
+      if (url && !isBinary && !skipCache && !url.startsWith('/auth/refresh')) {
+        try {
+          setUrlCache(originatingWorkspace, 'get', url, response.data);
+        } catch { /* ignore caching failures */ }
+      }
+    }
+  };
+
   // Response interceptor
   apiClient.interceptors.response.use(
     (response) => {
@@ -233,21 +256,7 @@ export function registerOfflineInterceptors(apiClient: AxiosInstance) {
         setServerReachable(true);
         if (config.baseURL) localStorage.setItem('_lastApiBaseUrl', config.baseURL);
       }
-
-      // Write-through cache: store every successful GET so we can serve it
-      // from cache the next time the backend is unreachable. Callers that must
-      // not persist a response (large text downloads) opt out with the header.
-      if (response.config.method === 'get' && response.status >= 200 && response.status < 300) {
-        const url = response.config.url || '';
-        const skipCache = response.config.headers?.['x-offline-skip-cache'] === '1';
-        // Skip caching of binary file downloads and the auth/refresh endpoint.
-        const isBinary = response.config.responseType === 'blob' || response.config.responseType === 'arraybuffer';
-        if (url && !isBinary && !skipCache && !url.startsWith('/auth/refresh')) {
-          try {
-            setUrlCache(originatingWorkspace, 'get', url, response.data);
-          } catch { /* ignore caching failures */ }
-        }
-      }
+      cacheGetResponse(response, originatingWorkspace);
       return response;
     },
     recoverOfflineResponse,
