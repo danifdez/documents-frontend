@@ -244,27 +244,37 @@ const parentName = computed(() => {
 });
 
 // ── Display text ──
+const bibliographyDisplay = (mode: string) => {
+    if (!bibEntry.value) return props.label;
+    return mode === 'full'
+        ? formatFullCitation(bibEntry.value, effectiveCiteStyle.value, currentIndex.value)
+        : formatInlineCitation(bibEntry.value, effectiveCiteStyle.value, currentIndex.value);
+};
+
+const titleFallback = () => detail.value?.title || detail.value?.name || props.label;
+
+const contentFallback = () => detail.value?.content || props.label;
+
+const markCitation = () => `"${markText.value}"`;
+
+const quoteDisplay = () => {
+    if (props.refType === 'mark') return markCitation();
+    return detail.value ? contentFallback() : props.label;
+};
+
 const displayText = computed(() => {
     const mode = props.displayMode;
-    // Bibliography: always compute dynamically
     if (props.refType === 'bibliography' && bibEntry.value) {
-        if (mode === 'full') {
-            return formatFullCitation(bibEntry.value, effectiveCiteStyle.value, currentIndex.value);
-        }
-        return formatInlineCitation(bibEntry.value, effectiveCiteStyle.value, currentIndex.value);
-    }
-    // Mark citation: show full quoted text
-    if (props.refType === 'mark' && mode === 'citation') {
-        return `"${markText.value}"`;
+        return bibliographyDisplay(mode);
     }
     if (mode === 'title') {
-        if (detail.value) return detail.value.title || detail.value.name || props.label;
+        return detail.value ? titleFallback() : props.label;
     }
     if (mode === 'quote') {
-        if (props.refType === 'mark') {
-            return `"${markText.value}"`;
-        }
-        if (detail.value) return detail.value.content || props.label;
+        return quoteDisplay();
+    }
+    if (props.refType === 'mark' && mode === 'citation') {
+        return markCitation();
     }
     return props.label;
 });
