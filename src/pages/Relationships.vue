@@ -549,6 +549,31 @@ const entityTypesWithCounts = computed(() => {
         .sort((a, b) => b.count - a.count);
 });
 
+const entityHasAliasMatch = (entity: Entity, q: string): boolean => {
+    if (entity.aliases) {
+        for (const a of entity.aliases) {
+            if ((a.value || '').toLowerCase().includes(q)) return true;
+        }
+    }
+    return false;
+};
+
+const entityHasTranslationMatch = (entity: Entity, q: string): boolean => {
+    if (entity.translations) {
+        for (const v of Object.values(entity.translations)) {
+            if ((v || '').toLowerCase().includes(q)) return true;
+        }
+    }
+    return false;
+};
+
+const entityMatchesSearch = (entity: Entity, q: string): boolean => {
+    if ((entity.name || '').toLowerCase().includes(q)) return true;
+    if (entity.entityType?.name?.toLowerCase().includes(q)) return true;
+    if (entity.description?.toLowerCase().includes(q)) return true;
+    return entityHasAliasMatch(entity, q) || entityHasTranslationMatch(entity, q);
+};
+
 const filteredEntities = computed(() => {
     let result = entities.value;
 
@@ -558,22 +583,7 @@ const filteredEntities = computed(() => {
 
     const q = searchTerm.value.trim().toLowerCase();
     if (q) {
-        result = result.filter(entity => {
-            if ((entity.name || '').toLowerCase().includes(q)) return true;
-            if (entity.entityType?.name?.toLowerCase().includes(q)) return true;
-            if (entity.description?.toLowerCase().includes(q)) return true;
-            if (entity.aliases) {
-                for (const a of entity.aliases) {
-                    if ((a.value || '').toLowerCase().includes(q)) return true;
-                }
-            }
-            if (entity.translations) {
-                for (const v of Object.values(entity.translations)) {
-                    if ((v || '').toLowerCase().includes(q)) return true;
-                }
-            }
-            return false;
-        });
+        result = result.filter(entity => entityMatchesSearch(entity, q));
     }
 
     return result;
