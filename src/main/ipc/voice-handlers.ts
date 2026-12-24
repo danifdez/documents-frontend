@@ -19,6 +19,20 @@ export function createVoiceHandlers(isTrustedWindow: (sender: WebContents) => bo
     }
     return value;
   };
+  const validateStartOptions = (
+    value: unknown,
+    capture: unknown,
+    captureKeys: string[],
+    sender: WebContents,
+    canCapture: (sender: WebContents) => boolean,
+  ): void => {
+    const typed = value as LocalVoiceStartOptions;
+    if (!hasExactOwnKeys(value, ['capture']) || !hasExactOwnKeys(capture, captureKeys) ||
+        (typed.capture.requestHash !== undefined && !/^sha256:[0-9a-f]{64}$/.test(typed.capture.requestHash)) ||
+        typed.capture.consent !== 'granted' || typed.capture.purpose !== 'evaluation' ||
+        !['audio/wav', 'audio/webm', 'audio/webm;codecs=opus', 'audio/ogg', 'audio/ogg;codecs=opus'].includes(typed.capture.mediaType) ||
+        !canCapture(sender)) throw new Error('Local voice capture authorization required');
+  };
   return {
     [IpcChannels.voice.isAvailable]: (event) => { owner(event); return engine.isAvailable(); },
     [IpcChannels.voice.hasModel]: (event) => { owner(event); return engine.hasModel(); },
@@ -30,11 +44,7 @@ export function createVoiceHandlers(isTrustedWindow: (sender: WebContents) => bo
       const capture = value?.capture;
       const required = ['consent', 'mediaType', 'purpose', 'requestId'];
       const captureKeys = capture && Object.hasOwn(capture, 'requestHash') ? [...required, 'requestHash'] : required;
-      if (!hasExactOwnKeys(value, ['capture']) || !hasExactOwnKeys(capture, captureKeys) ||
-          (value.capture.requestHash !== undefined && !/^sha256:[0-9a-f]{64}$/.test(value.capture.requestHash)) ||
-          value.capture.consent !== 'granted' || value.capture.purpose !== 'evaluation' ||
-          !['audio/wav', 'audio/webm', 'audio/webm;codecs=opus', 'audio/ogg', 'audio/ogg;codecs=opus'].includes(value.capture.mediaType) ||
-          !captureAllowed(sender)) throw new Error('Local voice capture authorization required');
+      validateStartOptions(value, capture, captureKeys, sender, captureAllowed);
       id(value.capture.requestId);
       return engine.startSession(sender, value);
     },
