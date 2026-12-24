@@ -157,6 +157,20 @@ type OfflineRequestConfig = InternalAxiosRequestConfig & {
   workspaceId?: string;
 };
 
+function offlineAbortFallback(config: OfflineRequestConfig, url: string, error: AxiosError) {
+  if (config.method === 'get') return offlineResponse(config[OFFLINE_ABORT], config, 'OK (offline)');
+  const matched = matchUrl(url);
+  if (matched) return queueOfflineMutation(config, matched);
+  throw error;
+}
+
+function offlineMutationFallback(config: OfflineRequestConfig, url: string, error: AxiosError) {
+  if (!config.method || !['patch', 'put', 'post', 'delete'].includes(config.method)) throw error;
+  const matched = matchUrl(url);
+  if (matched) return queueOfflineMutation(config, matched);
+  return offlineResponse({}, config, 'Service Unavailable (offline)');
+}
+
 async function recoverOfflineResponse(error: AxiosError) {
   const config: OfflineRequestConfig | undefined = error.config;
   if (!config) throw error;
@@ -165,12 +179,7 @@ async function recoverOfflineResponse(error: AxiosError) {
   if (config.workspaceId && config.workspaceId !== activeWorkspace) throw error;
   const url = config.url ?? '';
 
-  if (OFFLINE_ABORT in config) {
-    if (config.method === 'get') return offlineResponse(config[OFFLINE_ABORT], config, 'OK (offline)');
-    const matched = matchUrl(url);
-    if (matched) return queueOfflineMutation(config, matched);
-    throw error;
-  }
+  if (OFFLINE_ABORT in config) return offlineAbortFallback(config, url, error);
 
   if (error.response || error.code === 'ERR_CANCELED') throw error;
   setServerReachable(false);
@@ -180,11 +189,7 @@ async function recoverOfflineResponse(error: AxiosError) {
     return offlineResponse(cached !== undefined ? cached : [], config, 'OK (offline fallback)');
   }
 
-  if (!config.method || !['patch', 'put', 'post', 'delete'].includes(config.method)) throw error;
-  const matched = matchUrl(url);
-  if (matched) return queueOfflineMutation(config, matched);
-  // Other mutations cannot be queued; return the existing offline fallback.
-  return offlineResponse({}, config, 'Service Unavailable (offline)');
+  return offlineMutationFallback(config, url, error);
 }
 
 export function registerOfflineInterceptors(apiClient: AxiosInstance) {
