@@ -124,15 +124,32 @@ export function validateEngineIdentity(value: unknown): asserts value is VoiceEn
   const keys = hasExactOwnKeys;
   const binary = (item: unknown) => keys(item, ['sha256', 'sizeBytes']) && typeof item.sha256 === 'string' && /^sha256:[0-9a-f]{64}$/.test(item.sha256) &&
     Number.isSafeInteger(item.sizeBytes) && Number(item.sizeBytes) > 0 && Number(item.sizeBytes) <= MAX_BINARY_BYTES;
-  if (!keys(value, ['adapter', 'nativeBinary', 'decoder', 'runtime', 'verification']) || value.verification !== 'module_load_and_file_checks' ||
-      !keys(value.adapter, ['name', 'version', 'entry']) || value.adapter.name !== 'smart-whisper' || typeof value.adapter.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(value.adapter.version) || !binary(value.adapter.entry) ||
-      !binary(value.nativeBinary) || !keys(value.decoder, ['source', 'binary']) || (value.decoder.source !== 'bundled' && value.decoder.source !== 'system') || !binary(value.decoder.binary) ||
-      !keys(value.runtime, ['platform', 'arch', 'node', 'electron', 'modules']) ||
-      typeof value.runtime.platform !== 'string' ||
-      !['linux', 'darwin', 'win32', 'freebsd', 'openbsd', 'aix', 'sunos', 'android'].includes(value.runtime.platform) ||
-      typeof value.runtime.arch !== 'string' ||
-      !['x64', 'arm64', 'arm', 'ia32', 'ppc64', 's390x', 'riscv64', 'loong64'].includes(value.runtime.arch) ||
-      typeof value.runtime.node !== 'string' || !/^\d+\.\d+\.\d+$/.test(value.runtime.node) ||
-      !(value.runtime.electron === null || typeof value.runtime.electron === 'string' && /^\d+\.\d+\.\d+$/.test(value.runtime.electron)) ||
-      !(value.runtime.modules === null || typeof value.runtime.modules === 'string' && /^\d{1,5}$/.test(value.runtime.modules))) throw new Error('Invalid local voice engine identity');
+  const isVersion = (read: () => unknown) => typeof read() === 'string' && /^\d+\.\d+\.\d+$/.test(read() as string);
+  const isPlatform = (read: () => unknown) => typeof read() === 'string' && ['linux', 'darwin', 'win32', 'freebsd', 'openbsd', 'aix', 'sunos', 'android'].includes(read() as string);
+  const isArch = (read: () => unknown) => typeof read() === 'string' && ['x64', 'arm64', 'arm', 'ia32', 'ppc64', 's390x', 'riscv64', 'loong64'].includes(read() as string);
+  const isElectron = (read: () => unknown) => read() === null || typeof read() === 'string' && /^\d+\.\d+\.\d+$/.test(read() as string);
+  const isModules = (read: () => unknown) => read() === null || typeof read() === 'string' && /^\d{1,5}$/.test(read() as string);
+  const adapter = (root: any) =>
+    keys(root.adapter, ['name', 'version', 'entry']) &&
+    root.adapter.name === 'smart-whisper' &&
+    isVersion(() => root.adapter.version) &&
+    binary(root.adapter.entry);
+  const decoder = (root: any) =>
+    keys(root.decoder, ['source', 'binary']) &&
+    (root.decoder.source === 'bundled' || root.decoder.source === 'system') &&
+    binary(root.decoder.binary);
+  const runtime = (root: any) =>
+    keys(root.runtime, ['platform', 'arch', 'node', 'electron', 'modules']) &&
+    isPlatform(() => root.runtime.platform) &&
+    isArch(() => root.runtime.arch) &&
+    isVersion(() => root.runtime.node) &&
+    isElectron(() => root.runtime.electron) &&
+    isModules(() => root.runtime.modules);
+  const valid = keys(value, ['adapter', 'nativeBinary', 'decoder', 'runtime', 'verification']) &&
+    value.verification === 'module_load_and_file_checks' &&
+    adapter(value) &&
+    binary(value.nativeBinary) &&
+    decoder(value) &&
+    runtime(value);
+  if (!valid) throw new Error('Invalid local voice engine identity');
 }
