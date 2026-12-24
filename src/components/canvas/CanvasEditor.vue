@@ -189,6 +189,29 @@ const fetchNeighborhood = (entityNames: string[]): Promise<RelationshipData> => 
     .catch((): RelationshipData => ({ entities: [], relationships: [] }));
 };
 
+function resolveEdgeEndpoints(
+  srcName: string,
+  tgtName: string,
+  nodeId: string,
+  sourceName: string,
+  nameToNodeId: Map<string, string>,
+): { fromNodeId: string; toNodeId: string } | null {
+  let fromNodeId: string | null = null;
+  let toNodeId: string | null = null;
+
+  // Only draw edges involving the source entity
+  if (srcName === sourceName && nameToNodeId.has(tgtName)) {
+    fromNodeId = nodeId;
+    toNodeId = nameToNodeId.get(tgtName)!;
+  } else if (tgtName === sourceName && nameToNodeId.has(srcName)) {
+    fromNodeId = nameToNodeId.get(srcName)!;
+    toNodeId = nodeId;
+  }
+
+  if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) return null;
+  return { fromNodeId, toNodeId };
+}
+
 function addRelationshipEdges(
   relationships: RelationshipData['relationships'],
   nodeId: string,
@@ -201,20 +224,10 @@ function addRelationshipEdges(
     const tgtName = String(rel.target).toLowerCase();
     const label = (rel.predicate || '').replaceAll('_', ' ');
 
-    let fromNodeId: string | null = null;
-    let toNodeId: string | null = null;
+    const endpoints = resolveEdgeEndpoints(srcName, tgtName, nodeId, sourceName, nameToNodeId);
+    if (!endpoints) continue;
 
-    // Only draw edges involving the source entity
-    if (srcName === sourceName && nameToNodeId.has(tgtName)) {
-      fromNodeId = nodeId;
-      toNodeId = nameToNodeId.get(tgtName)!;
-    } else if (tgtName === sourceName && nameToNodeId.has(srcName)) {
-      fromNodeId = nameToNodeId.get(srcName)!;
-      toNodeId = nodeId;
-    }
-
-    if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) continue;
-
+    const { fromNodeId, toNodeId } = endpoints;
     const edgeExists = edges.value.some(e =>
       (e.source === fromNodeId && e.target === toNodeId) ||
       (e.source === toNodeId && e.target === fromNodeId)
