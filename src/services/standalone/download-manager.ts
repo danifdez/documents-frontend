@@ -685,26 +685,36 @@ function downloadFile(
 
       const client = requestUrl.startsWith('https') ? https : http;
       const req = client.get(requestUrl, (res) => {
-        if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          const redirectUrl = new URL(res.headers.location, requestUrl).toString();
-          res.resume();
-          doRequest(redirectUrl, redirectCount + 1);
-          return;
-        }
+        const followRedirect = (): boolean => {
+          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+            const redirectUrl = new URL(res.headers.location, requestUrl).toString();
+            res.resume();
+            doRequest(redirectUrl, redirectCount + 1);
+            return true;
+          }
+          return false;
+        };
 
-        if (res.statusCode !== 200) {
-          res.resume();
-          reject(new Error(`Download failed: HTTP ${res.statusCode} for ${url}`));
-          return;
-        }
+        const validateResponse = (): number | null => {
+          if (res.statusCode !== 200) {
+            res.resume();
+            reject(new Error(`Download failed: HTTP ${res.statusCode} for ${url}`));
+            return null;
+          }
 
-        const declaredSize = Number.parseInt(res.headers['content-length'] || '0', 10);
-        if (sizeLimit && declaredSize > sizeLimit) {
-          res.destroy();
-          reject(new Error(`Download exceeds expected size for ${url}`));
-          return;
-        }
-        const total = sizeLimit && requireExactSize ? sizeLimit : declaredSize;
+          const declaredSize = Number.parseInt(res.headers['content-length'] || '0', 10);
+          if (sizeLimit && declaredSize > sizeLimit) {
+            res.destroy();
+            reject(new Error(`Download exceeds expected size for ${url}`));
+            return null;
+          }
+
+          return sizeLimit && requireExactSize ? sizeLimit : declaredSize;
+        };
+
+        if (followRedirect()) return;
+        const total = validateResponse();
+        if (total === null) return;
         let downloaded = 0;
 
         const fileStream = fs.createWriteStream(destPath);
