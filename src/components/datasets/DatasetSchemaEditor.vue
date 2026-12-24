@@ -171,6 +171,16 @@ async function suggestionSourceIds(): Promise<number[]> {
     return matches.slice(0, 3).map(resource => resource.id);
 }
 
+const applyProposeResult = (status: string, result: unknown): boolean => {
+    if (status === 'completed' || status === 'processed') {
+        const cols = ((result as { columns?: DatasetField[] } | null)?.columns ?? []) as DatasetField[];
+        suggestions.value = cols;
+        showSuggestions.value = true;
+        return true;
+    }
+    return status === 'failed';
+};
+
 const suggestColumns = async () => {
     if (!canSuggest.value) return;
     suggesting.value = true;
@@ -188,13 +198,7 @@ const suggestColumns = async () => {
         while (true) {
             await new Promise((r) => setTimeout(r, 2000));
             const { status, result } = await getProposeColumnsResult(executionId);
-            if (status === 'completed' || status === 'processed') {
-                const cols = (result?.columns ?? []) as DatasetField[];
-                suggestions.value = cols;
-                showSuggestions.value = true;
-                break;
-            }
-            if (status === 'failed') break;
+            if (applyProposeResult(status, result)) break;
             if (Date.now() > deadline) break;
         }
     } finally {
