@@ -271,6 +271,90 @@ const handleRun = () => {
     emit('run', selectedOp.value, { ...params.value });
 };
 
+const buildScatterChart = (
+    ctx: CanvasRenderingContext2D,
+    result: StatsResult,
+    data: NonNullable<StatsResult['chartData']>,
+    points: NonNullable<NonNullable<StatsResult['chartData']>['points']>,
+) => {
+    const regression = data.regression;
+    return new Chart(ctx, {
+        type: 'scatter',
+        data: {
+            datasets: [
+                {
+                    label: `${result.field1Name} vs ${result.field2Name}`,
+                    data: points,
+                    backgroundColor: 'rgba(99, 102, 241, 0.5)',
+                    pointRadius: 4,
+                },
+                ...(regression ? [{
+                    label: 'Regression',
+                    type: 'line' as const,
+                    data: [
+                        { x: regression.xRange[0], y: regression.slope * regression.xRange[0] + regression.intercept },
+                        { x: regression.xRange[1], y: regression.slope * regression.xRange[1] + regression.intercept },
+                    ],
+                    borderColor: 'rgba(239, 68, 68, 0.7)',
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    fill: false,
+                }] : []),
+            ],
+        },
+        options: { responsive: true, maintainAspectRatio: false },
+    });
+};
+
+const buildBoxChart = (
+    ctx: CanvasRenderingContext2D,
+    result: StatsResult,
+    data: NonNullable<StatsResult['chartData']>,
+) => new Chart(ctx, {
+    type: 'bar',
+    data: {
+        labels: ['Min', 'Q1', 'Median', 'Q3', 'Max'],
+        datasets: [{
+            label: result.fieldName,
+            data: [data.min, data.q1, data.median, data.q3, data.max],
+            backgroundColor: [
+                'rgba(99, 102, 241, 0.3)',
+                'rgba(99, 102, 241, 0.5)',
+                'rgba(99, 102, 241, 0.8)',
+                'rgba(99, 102, 241, 0.5)',
+                'rgba(99, 102, 241, 0.3)',
+            ],
+        }],
+    },
+    options: { responsive: true, maintainAspectRatio: false },
+});
+
+const buildSeriesChart = (
+    ctx: CanvasRenderingContext2D,
+    result: StatsResult,
+    data: NonNullable<StatsResult['chartData']>,
+) => {
+    const chartType = result.chartType;
+    const configuration = seriesConfiguration(chartType, data, result.fieldName || result.fn || 'Value');
+    if (!configuration) return null;
+    configuration.options = { responsive: true, maintainAspectRatio: false };
+    return new Chart(ctx, configuration);
+};
+
+const createChart = (
+    ctx: CanvasRenderingContext2D,
+    result: StatsResult,
+    data: NonNullable<StatsResult['chartData']>,
+): Chart | null => {
+    if (result.chartType === 'scatter' && data.points) {
+        return buildScatterChart(ctx, result, data, data.points);
+    }
+    if (result.chartType === 'box' && data.outliers !== undefined) {
+        return buildBoxChart(ctx, result, data);
+    }
+    return buildSeriesChart(ctx, result, data);
+};
+
 const renderChart = async (newResult: StatsResult | null) => {
     if (chartInstance) {
         chartInstance.destroy();
@@ -286,64 +370,8 @@ const renderChart = async (newResult: StatsResult | null) => {
     const ctx = chartCanvas.value.getContext('2d');
     if (!ctx) return;
 
-    const chartType = newResult.chartType;
-    const data = newResult.chartData;
-
-    if (chartType === 'scatter' && data.points) {
-        chartInstance = new Chart(ctx, {
-            type: 'scatter',
-            data: {
-                datasets: [
-                    {
-                        label: `${newResult.field1Name} vs ${newResult.field2Name}`,
-                        data: data.points,
-                        backgroundColor: 'rgba(99, 102, 241, 0.5)',
-                        pointRadius: 4,
-                    },
-                    ...(data.regression ? [{
-                        label: 'Regression',
-                        type: 'line' as const,
-                        data: [
-                            { x: data.regression.xRange[0], y: data.regression.slope * data.regression.xRange[0] + data.regression.intercept },
-                            { x: data.regression.xRange[1], y: data.regression.slope * data.regression.xRange[1] + data.regression.intercept },
-                        ],
-                        borderColor: 'rgba(239, 68, 68, 0.7)',
-                        borderWidth: 2,
-                        pointRadius: 0,
-                        fill: false,
-                    }] : []),
-                ],
-            },
-            options: { responsive: true, maintainAspectRatio: false },
-        });
-    } else if (chartType === 'box' && data.outliers !== undefined) {
-        // Render box plot as a bar chart approximation
-        const boxData = data;
-        chartInstance = new Chart(ctx, {
-            type: 'bar',
-            data: {
-                labels: ['Min', 'Q1', 'Median', 'Q3', 'Max'],
-                datasets: [{
-                    label: newResult.fieldName,
-                    data: [boxData.min, boxData.q1, boxData.median, boxData.q3, boxData.max],
-                    backgroundColor: [
-                        'rgba(99, 102, 241, 0.3)',
-                        'rgba(99, 102, 241, 0.5)',
-                        'rgba(99, 102, 241, 0.8)',
-                        'rgba(99, 102, 241, 0.5)',
-                        'rgba(99, 102, 241, 0.3)',
-                    ],
-                }],
-            },
-            options: { responsive: true, maintainAspectRatio: false },
-        });
-    } else {
-        const configuration = seriesConfiguration(chartType, data, newResult.fieldName || newResult.fn || 'Value');
-        if (configuration) {
-            configuration.options = { responsive: true, maintainAspectRatio: false };
-            chartInstance = new Chart(ctx, configuration);
-        }
-    }
+    const chart = createChart(ctx, newResult, newResult.chartData);
+    if (chart) chartInstance = chart;
 };
 
 // Re-render chart when result changes or when canvas becomes available
