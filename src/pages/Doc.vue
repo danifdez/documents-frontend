@@ -1,18 +1,63 @@
 <template>
-  <div class="h-full flex flex-col overflow-hidden px-6 py-4">
+  <div class="h-full flex flex-col overflow-hidden bg-surface-elevated px-3 py-2">
     <!-- Loading state -->
     <div v-if="isLoadingDocument" class="flex-1 flex items-center justify-center">
       <LoadingSpinner size="lg" />
     </div>
 
     <template v-else>
-      <!-- Top bar: breadcrumb + document name -->
-      <div class="flex-shrink-0 pb-3">
-        <Breadcrumb :items="breadcrumbItems" />
-        <div class="flex items-center gap-3 mt-1">
-          <input aria-label="Document name" id="docName" v-model="docData.name" @input="handleDocumentNameChange" type="text" required placeholder="Document name..."
-            class="flex-1 px-4 py-2 bg-transparent border-0 border-b border-border text-lg font-semibold text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent hover:border-text-muted transition-colors tracking-tight rounded-t-md focus:bg-surface-hover/50" />
-          <div class="flex items-center gap-2">
+      <Breadcrumb v-if="!pane" :items="breadcrumbItems" />
+      <button v-if="saveFailed" role="alert" class="text-red-600" @click="flushDocument">Save failed. Retry</button>
+      <!-- Editor + Split/Sidebar -->
+      <div class="doc-layout flex-1 min-h-0 flex gap-4 relative"
+        :class="{ 'drag-overlay-active': isDragOver }" @dragover="onDragOver" @dragenter="onDragEnter"
+        @dragleave="onDragLeave" @drop="onDrop">
+
+        <!-- Drag overlay -->
+        <Transition name="fade">
+          <div v-if="isDragOver"
+            class="absolute inset-0 z-20 rounded-lg border-2 border-dashed border-accent bg-accent/5 flex items-center justify-center pointer-events-none">
+            <div class="flex flex-col items-center gap-2 text-accent">
+              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24"
+                stroke="currentColor" stroke-width="1.5">
+                <path stroke-linecap="round" stroke-linejoin="round"
+                  d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <span class="text-sm font-medium">Drop document or resource to open in split view</span>
+            </div>
+          </div>
+        </Transition>
+
+        <!-- Editor area -->
+        <div class="flex-1 min-w-0 flex flex-col min-h-0">
+          <!-- Empty state for new documents -->
+          <div v-if="isNewDocument && !docData.name && !htmlContent"
+            class="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
+            <div class="text-center pointer-events-none opacity-60">
+              <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="h-10 w-10 mx-auto text-text-muted mb-3" fill="none"
+                viewBox="0 0 24 24" stroke="currentColor" stroke-width="1">
+                <path stroke-linecap="round" stroke-linejoin="round"
+                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <p class="text-sm text-text-muted font-medium">Start by naming your document above</p>
+              <p class="text-xs text-text-muted mt-1">Then begin writing here</p>
+            </div>
+          </div>
+          <EditorContent ref="editorContentRef" :resume-id="!isNewDocument ? String(route.params.id) : undefined" :content="docData?.content" :isSaving="isSaving"
+            :savedSuccessfully="savedSuccessfully" :show-toc="showToc" @content-change="handleEditorContentChange"
+            @toggle-comments="toggleComments" @highlight-comment="highlightComment"
+            @comment-created="refreshCommentSidebar"
+            :reading-points-controller="readingPointsController">
+            <template #title>
+              <textarea rows="1" aria-label="Document name" @keydown.enter.prevent :id="pane ? undefined : 'docName'" v-model="docData.name" @input="handleDocumentNameChange" required :title="docData.name" placeholder="Document name..."
+            class="block [field-sizing:content] resize-none w-full min-w-0 max-h-36 p-2 bg-transparent border-0 border-b border-transparent text-2xl font-semibold text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent hover:border-text-muted transition-colors tracking-tight rounded-t-md focus:bg-surface-hover/50" />
+            </template>
+            <template #actions>
+              <div class="flex items-center gap-1">
+            <IconButton v-if="pane" icon="sidebar" label="Contents and comments" :active="showSidebar" @click="showSidebar=!showSidebar"/>
+            <details class="relative">
+              <summary title="Document actions" class="icon-control cursor-pointer" aria-label="Document actions"><AppIcon name="more"/></summary>
+              <div class="absolute top-full right-0 z-30 bg-surface-elevated p-2 shadow-lg rounded-md border border-border flex gap-1">
             <Button v-if="!isNewDocument" variant="secondary" size="small" @click="exportDocx"
               :disabled="exportingDocx" title="Export as Word document (.docx)">
               <svg aria-hidden="true" v-if="exportingDocx" class="animate-spin h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -49,50 +94,12 @@
               </svg>
               <span class="hidden sm:inline">Remove</span>
             </Button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Editor + Split/Sidebar -->
-      <div class="flex-1 min-h-0 flex gap-4 relative"
-        :class="{ 'drag-overlay-active': isDragOver }" @dragover="onDragOver" @dragenter="onDragEnter"
-        @dragleave="onDragLeave" @drop="onDrop">
-
-        <!-- Drag overlay -->
-        <Transition name="fade">
-          <div v-if="isDragOver"
-            class="absolute inset-0 z-20 rounded-lg border-2 border-dashed border-accent bg-accent/5 flex items-center justify-center pointer-events-none">
-            <div class="flex flex-col items-center gap-2 text-accent">
-              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24"
-                stroke="currentColor" stroke-width="1.5">
-                <path stroke-linecap="round" stroke-linejoin="round"
-                  d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              <span class="text-sm font-medium">Drop document or resource to open in split view</span>
-            </div>
-          </div>
-        </Transition>
-
-        <!-- Editor area -->
-        <div class="flex-1 min-w-0 flex flex-col min-h-0">
-          <!-- Empty state for new documents -->
-          <div v-if="isNewDocument && !docData.name && !htmlContent"
-            class="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
-            <div class="text-center pointer-events-none opacity-60">
-              <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="h-10 w-10 mx-auto text-text-muted mb-3" fill="none"
-                viewBox="0 0 24 24" stroke="currentColor" stroke-width="1">
-                <path stroke-linecap="round" stroke-linejoin="round"
-                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              <p class="text-sm text-text-muted font-medium">Start by naming your document above</p>
-              <p class="text-xs text-text-muted mt-1">Then begin writing here</p>
-            </div>
-          </div>
-          <EditorContent ref="editorContentRef" :content="docData?.content" :isSaving="isSaving"
-            :savedSuccessfully="savedSuccessfully" :show-toc="showToc" @content-change="handleEditorContentChange"
-            @toggle-comments="toggleComments" @highlight-comment="highlightComment"
-            @comment-created="refreshCommentSidebar"
-            :reading-points-controller="readingPointsController" />
+              </div>
+            </details>
+                <span v-if="pane" :ref="registerCloseTarget" class="contents" />
+              </div>
+            </template>
+          </EditorContent>
         </div>
 
         <!-- Split View: Dropped Document -->
@@ -138,7 +145,7 @@
 
         <!-- Sidebar (TOC/Comments) -->
         <div v-if="!isNewDocument && showSidebar"
-          class="flex-shrink-0 w-[280px] flex-col min-h-0 hidden lg:flex"
+          class="pane-inspector flex-shrink-0 w-[280px] flex-col min-h-0 flex"
           :class="{ 'absolute right-0 top-0 bottom-0 z-30 bg-surface shadow-lg rounded-xl p-3 lg:relative lg:shadow-none lg:p-0 lg:bg-transparent': splitViewActive }">
           <div class="flex items-center gap-1 mb-3 flex-shrink-0">
             <ButtonGroup>
@@ -161,7 +168,7 @@
               </Button>
             </ButtonGroup>
             <!-- Close sidebar button when floating over split view -->
-            <button aria-label="Close sidebar" v-if="splitViewActive"
+            <button aria-label="Close sidebar"
               class="ml-auto p-1 rounded text-text-muted hover:text-text-secondary transition-colors cursor-pointer"
               @click="showSidebar = false">
               <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24"
@@ -178,13 +185,13 @@
             <TableOfContents v-else-if="viewSideBar === 'toc'" ref="tocRef" :editor="editorContentRef?.editor"
               :controller="readingPointsController" :target="editorScrollTarget" @scroll-to="scrollToPosition" />
             <SemanticSearchPanel v-else-if="viewSideBar === 'search'"
-              :project-id="projectStore.currentProject?.id"
+              :project-id="relationId(docData.project) || projectStore.currentProject?.id"
               @insert-link="insertSearchResultLink" />
           </div>
         </div>
 
         <!-- Floating sidebar toggle for mobile or when sidebar is hidden -->
-        <button v-if="!isNewDocument && (!showSidebar || splitViewActive)"
+        <button v-if="!pane && !isNewDocument && (!showSidebar || splitViewActive)"
           class="fixed bottom-4 right-4 lg:absolute lg:bottom-2 lg:right-2 z-20 p-2.5 bg-accent text-white rounded-full shadow-lg hover:bg-accent-dark transition-colors cursor-pointer"
           :class="{ 'hidden': showSidebar && !splitViewActive }"
           @click="showSidebar = !showSidebar" title="Toggle sidebar (TOC/Comments)">
@@ -212,6 +219,12 @@ import { useThread } from '../services/threads/useThread';
 import { useResource, type Resource } from '../services/resources/useResource';
 import { useCommentList } from '../services/comments/useCommentList';
 import { useDragDrop } from '../composables/useDragDrop';
+import AppIcon from '../components/ui/AppIcon.vue';
+import IconButton from '../components/ui/IconButton.vue';
+import {provideChatSource} from '../composables/useChatSources';
+import { registerCitationTarget } from '../composables/useCitationTargets';
+import {usePane} from '../composables/useWorkbench';
+import {usePendingWrites} from '../composables/usePendingWrites';
 import { useAutoSave } from '../composables/useAutoSave';
 import apiClient from '../services/api';
 import { ref, onMounted, computed, watch, nextTick, onUnmounted } from 'vue';
@@ -235,10 +248,64 @@ const htmlContent = ref('');
 const editorContentRef = ref<InstanceType<typeof EditorContent> | null>(null);
 const splitEditorRef = ref(null);
 const docData = ref<Partial<DocumentRecord> & { name: string }>({ name: '', content: '' });
+const pane=usePane();
+function registerCloseTarget(element: unknown) {
+  pane?.closeTarget?.(element instanceof HTMLElement ? element : null);
+}
+registerCitationTarget({
+  name: () => docData.value.name,
+  selection() {
+    const editor = editorContentRef.value?.editor;
+    if (!editor?.isEditable || editor.isDestroyed) return null;
+    const { selection, doc } = editor.state;
+    const { from, to, empty, $from, $to } = selection;
+    if (empty || !$from.sameParent($to) || !$from.parent.inlineContent ||
+        !editorContentRef.value?.editorScrollRef?.clientWidth) return null;
+    const original = doc.textBetween(from, to);
+    // Do not overwrite inline objects, citations or a selection that has since changed.
+    if (!original || original.length !== to - from) return null;
+    return {
+      original,
+      replace(replacement: string) {
+        if (!replacement.trim() || editorContentRef.value?.editor !== editor || editor.isDestroyed ||
+            !editor.isEditable || !editorContentRef.value?.editorScrollRef?.clientWidth ||
+            editor.state.doc !== doc || !editor.state.selection.eq(selection)) return false;
+        return editor.chain().focus().insertContentAt({ from, to }, { type: 'text', text: replacement }).run();
+      },
+    };
+  },
+  insert(text, label, href) {
+    const editor = editorContentRef.value?.editor;
+    if (!editor?.isEditable || editor.isDestroyed || !editorContentRef.value?.editorScrollRef?.clientWidth) return false;
+    return editor.chain().focus().insertContentAt(editor.state.selection.to, [
+      { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+      { type: 'paragraph', content: [{ type: 'text', text: label, marks: [{ type: 'link', attrs: {href} }] }] },
+    ]).run();
+  },
+});
+provideChatSource(()=>{
+  const editor=editorContentRef.value?.editor;
+  if(!editor||editor.isDestroyed||!editorContentRef.value?.editorScrollRef?.clientWidth)return null;
+  const {from,to,empty,$from}=editor.state.selection;
+  const path = docData.value.id ? '/document/' + docData.value.id : undefined;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name !== 'table' || !empty) continue;
+    const rows: string[] = [];
+    node.forEach(row => {
+      const cells: string[] = [];
+      row.forEach(cell => { cells.push(cell.textContent); });
+      rows.push(cells.join('\t'));
+    });
+    return {path, name:docData.value.name + ' · table', content:rows.join('\n')};
+  }
+  return {path, name:docData.value.name+(empty?'':' · selection'),content:empty?editor.getText():editor.state.doc.textBetween(from,to,'\n')};
+});
 const route = useRoute();
 const router = useRouter();
 const isSaving = ref(false);
 const savedSuccessfully = ref(false);
+const saveFailed = ref(false);
 const { loadDocument, saveDocument, createDocument, removeDocument } = useDocument();
 const { loadThread } = useThread();
 const { isDragOver, handleDragOver, handleDragEnter, handleDragLeave, handleDrop } = useDragDrop();
@@ -246,11 +313,11 @@ const thread = ref(null);
 const projectStore = useProjectStore();
 const isNewDocument = computed(() => route.params.id === 'new' && !docData.value.id);
 const viewSideBar = ref<'toc' | 'comments' | 'search' | 'hidden'>(isNewDocument.value ? 'hidden' : 'toc');
-const showToc = computed(() => viewSideBar.value === 'toc');
+const showToc = computed(() => showSidebar.value && viewSideBar.value === 'toc');
 const tocRef = ref(null);
 const showRemoveDocModal = ref(false);
 const isLoadingDocument = ref(false);
-const showSidebar = ref(!isNewDocument.value);
+const showSidebar = ref(!pane && !isNewDocument.value);
 const evidenceFromRoute = () => {
   const evidence = route.query.evidence;
   return typeof evidence === 'string' ? evidence : '';
@@ -336,6 +403,7 @@ const onDrop = async (event: DragEvent) => {
     try {
       const document = droppedData.document;
       if (document && document.id && String(document.id) !== String(route.params.id)) {
+        if (pane) return pane.beside('/document/'+document.id);
         const fullDocument = await loadDocument(document.id);
         splitResource.value = null;
         splitDocument.value = fullDocument;
@@ -348,6 +416,7 @@ const onDrop = async (event: DragEvent) => {
     try {
       const droppedResource = droppedData.resource as { id?: number | string } | undefined;
       if (droppedResource && droppedResource.id) {
+        if (pane) return pane.beside('/resource/'+droppedResource.id);
         const { loadResource } = useResource();
         const fullResource = await loadResource(String(droppedResource.id));
         splitDocument.value = null;
@@ -379,6 +448,7 @@ const refreshTocFromChild = () => {
 };
 
 watch(viewSideBar, (newVal) => {
+  if(newVal==='comments')showSidebar.value=true;
   if (newVal === 'toc') refreshTocFromChild();
 });
 
@@ -386,8 +456,8 @@ const breadcrumbItems = computed(() => {
   const items = [];
 
   items.push({
-    name: projectStore.currentProject.name,
-    path: `/project/${projectStore.currentProject.id}`,
+    name: projectStore.currentProject?.name,
+    path: `/project/${projectStore.currentProject?.id}`,
     icon: 'project'
   });
 
@@ -436,7 +506,9 @@ const loadDocumentData = async () => {
     }
 
     const threadId = relationId(route.query.threadId) || relationId(docData.value.thread);
-    let projectId = relationId(route.query.projectId) || projectStore.currentProject.id;
+    let projectId = isNewDocument.value
+      ? relationId(route.query.projectId) || projectStore.currentProject?.id
+      : relationId(docData.value.project);
 
     try {
       if (threadId) {
@@ -459,6 +531,7 @@ const loadDocumentData = async () => {
       };
     }
 
+    pane?.describe({name:docData.value.name || 'Document',threadId,projectId:relationId(docData.value.project) || projectId});
     htmlContent.value = docData.value.content;
   } finally {
     isLoadingDocument.value = false;
@@ -481,12 +554,17 @@ watch(() => route.query.evidence, () => {
   focusEvidenceFromRoute();
 });
 
+let leaving = false;
+let creating = false;
 const autoSave = useAutoSave(async () => {
-  if (docData.value && htmlContent.value !== docData.value.content) {
+  if (docData.value && (isNewDocument.value || saveFailed.value || htmlContent.value !== docData.value.content)) {
     try {
-      docData.value.content = htmlContent.value;
+      const submitted = htmlContent.value;
+      const original = docData.value;
 
       if (isNewDocument.value) {
+        if(!original.name.trim()) return;
+        const createdName = original.name;
         const created = await createDocument({
           name: docData.value.name,
           content: htmlContent.value,
@@ -494,18 +572,24 @@ const autoSave = useAutoSave(async () => {
           threadId: relationId(docData.value.thread),
           projectId: relationId(docData.value.project),
         });
-        docData.value = created;
-        htmlContent.value = created.content ?? htmlContent.value;
-        await router.replace({
-          path: `/document/${created.id}`,
-          query: route.query,
-        });
+        docData.value = { ...created, name: original.name };
+        creating = true;
+        if (createdName !== original.name) nameAutoSave.trigger();
+        if (htmlContent.value === submitted) htmlContent.value = created.content ?? submitted;
+        else autoSave.trigger();
       } else {
-        await saveDocument(docData.value.id, { content: htmlContent.value });
+        await saveDocument(original.id, { content: submitted });
+        if(htmlContent.value===submitted)original.content=submitted;
+      }
+      if (creating && !leaving && htmlContent.value === docData.value.content && await nameAutoSave.flush()) {
+        creating = false;
+        await router.replace({path: '/document/'+docData.value.id, query:route.query});
       }
       savedSuccessfully.value = true;
+      saveFailed.value=false;
     } catch (error) {
-      console.error('Error saving document:', error);
+      saveFailed.value=true;
+      throw error;
     } finally {
       isSaving.value = false;
 
@@ -524,10 +608,13 @@ const nameAutoSave = useAutoSave(async () => {
 
   try {
     await saveDocument(docData.value.id, { name });
-    docData.value.name = name;
+    if(docData.value.name.trim()===name) docData.value.name = name;
+    pane?.describe({name,threadId:relationId(docData.value.thread),projectId:relationId(docData.value.project)});
+    saveFailed.value=false;
     savedSuccessfully.value = true;
   } catch (error) {
-    console.error('Error saving document name:', error);
+    saveFailed.value=true;
+    throw error;
   } finally {
     isSaving.value = false;
     setTimeout(() => {
@@ -537,7 +624,12 @@ const nameAutoSave = useAutoSave(async () => {
 }, 1000);
 
 const handleDocumentNameChange = () => {
-  if (isNewDocument.value || !docData.value.name.trim()) return;
+  docData.value.name = docData.value.name.replace(/[\r\n]+/g, ' ');
+  if (!docData.value.name.trim()) return;
+  if (isNewDocument.value) {
+    autoSave.trigger();
+    return;
+  }
 
   isSaving.value = true;
   savedSuccessfully.value = false;
@@ -545,11 +637,8 @@ const handleDocumentNameChange = () => {
 };
 
 const handleEditorContentChange = (content: string) => {
-  if (!docData.value.name) {
-    return;
-  }
-
   htmlContent.value = content;
+  if (!docData.value.name?.trim()) return;
 
   isSaving.value = true;
   savedSuccessfully.value = false;
@@ -557,13 +646,41 @@ const handleEditorContentChange = (content: string) => {
   autoSave.trigger();
 };
 
+async function flushDocument(){
+  if (!docData.value.name?.trim() && htmlContent.value && htmlContent.value !== '<p></p>') {
+    saveFailed.value = true;
+    return false;
+  }
+  const ok=await autoSave.flush();
+  const named=await nameAutoSave.flush();
+  saveFailed.value=!(ok && named);
+  return !saveFailed.value;
+}
+if(pane) pane.beforeClose(flushDocument);
+else {
+  async function finishDraft(){
+    leaving = true;
+    const saved = await flushDocument();
+    if (!saved) leaving = false;
+    return saved;
+  }
+  usePendingWrites(finishDraft);
+  const stop = router.beforeEach(to => {
+    if (docData.value.id && to.path === '/document/'+docData.value.id) return true;
+    return finishDraft();
+  });
+  onUnmounted(stop);
+}
+
 // Keyboard shortcuts
 const handleKeydown = (e: KeyboardEvent) => {
+  if (pane && !pane.active()) return;
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault();
     if (docData.value.name && htmlContent.value !== docData.value.content) {
       handleEditorContentChange(htmlContent.value);
     }
+    void flushDocument();
   }
 };
 
@@ -573,6 +690,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown);
+  autoSave.cancel();
+  nameAutoSave.cancel();
 });
 
 // -- Search result link insertion --
@@ -705,11 +824,13 @@ const handleRemoveDocConfirm = async () => {
   showRemoveDocModal.value = false;
   if (!docData.value.id) return;
   try {
+    if (!await flushDocument())return;
     await removeDocument(docData.value.id);
+    if(pane)return pane.removed();
     if (thread.value) {
       router.push(`/thread/${thread.value.id}`);
     } else {
-      router.push(`/project/${projectStore.currentProject.id}`);
+      router.push(`/project/${projectStore.currentProject?.id}`);
     }
   } catch (error) {
     console.error('Failed to remove document:', error);

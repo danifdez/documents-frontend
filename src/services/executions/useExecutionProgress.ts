@@ -18,6 +18,8 @@ export interface ActiveExecutionStep {
 export interface ExecutionProgress {
   runtime: {
     status: string;
+    elapsedMs?: number;
+    delegations?: { executionId: string; status: string; objective?: string }[];
     activeSteps: ActiveExecutionStep[];
   };
 }
@@ -55,7 +57,14 @@ export function executionProgressLabel(progress: ExecutionProgress | null): stri
   const browserStep = progress?.runtime.activeSteps.find(
     step => step.worker?.kind === "browser" || browserTaskLabels.has(step.taskType ?? ""),
   );
-  if (!browserStep) return "Thinking…";
+  if (!browserStep) {
+    const delegation = progress?.runtime.activeSteps.find(step => step.taskType === "agents.delegate");
+    if (delegation) return delegation.stepStatus === "result_received"
+      ? "Reviewing delegated results…" : "Waiting for delegated analysis…";
+    if (progress?.runtime.delegations?.some(child => child.status === 'completed'))
+      return "Reviewing delegated results…";
+    return "Thinking…";
+  }
   if (!browserStep.worker) return "Waiting for IA Browser…";
   const taskType = browserStep.taskType ?? "";
   if (browserStep.stepStatus === "result_received") {

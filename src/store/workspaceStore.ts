@@ -14,6 +14,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const workspaces = ref<Workspace[]>([]);
   const activeWorkspace = ref<Workspace | null>(null);
   const initialized = ref(false);
+  const changingSession = ref(false);
   const localServerLoading = ref(false);
   const localServerError = ref<string | null>(null);
 
@@ -135,20 +136,22 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     await reloadOfflineState;
   }
 
+  function updateLocalUrl(url: string) {
+    const local = workspaces.value.find(w => w.id === LOCAL_WORKSPACE_ID);
+    if (local) local.url = url;
+    if (activeWorkspace.value?.id !== LOCAL_WORKSPACE_ID) return;
+    activeWorkspace.value = { ...activeWorkspace.value, url };
+    setApiBaseUrl(url);
+    reconnectSocket(url);
+  }
+
   async function startLocalServer() {
     localServerLoading.value = true;
     localServerError.value = null;
     try {
       const result = await window.electronAPI.standaloneStart();
       if (result.success && result.url) {
-        // Update the local workspace URL
-        const local = workspaces.value.find(w => w.id === LOCAL_WORKSPACE_ID);
-        if (local) local.url = result.url;
-        if (activeWorkspace.value?.id === LOCAL_WORKSPACE_ID) {
-          activeWorkspace.value = { ...activeWorkspace.value, url: result.url };
-        }
-        setApiBaseUrl(result.url);
-        reconnectSocket(result.url);
+        updateLocalUrl(result.url);
         // The local workspace has no login step, so load the feature preset here
         // — otherwise disabledFeatures stays empty and every section shows.
         const { useFeatureStore } = await import('./featureStore');
@@ -172,6 +175,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     workspaces,
     activeWorkspace,
     activeWorkspaceId,
+    changingSession,
     hasWorkspaces,
     initialized,
     isLocal,
@@ -180,6 +184,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     localServerError,
     loadWorkspaces,
     setupLocal,
+    updateLocalUrl,
     addWorkspace,
     updateWorkspace,
     removeWorkspace,

@@ -5,8 +5,10 @@ const showSearch = ref(false);
 const showGlobalSearch = ref(false);
 const showNotesPanel = ref(false);
 const quickNoteRequested = ref(0);
+export const eventToOpen = ref<number | null>(null);
 const noteToOpen = ref<number | null>(null);
 const showAssistant = ref(false);
+const showAgenda = ref(false);
 
 let initialized = false;
 
@@ -66,6 +68,7 @@ export function useGlobalKeyboard() {
         initialized = true;
 
         window.addEventListener('keydown', (event: KeyboardEvent) => {
+            if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) return;
             handleSearchShortcut(event);
             handleTaskPanelShortcut(event, toggleTaskPanel);
             handleNotesPanelShortcut(event);
@@ -87,5 +90,6 @@ export function useGlobalKeyboard() {
         quickNoteRequested,
         noteToOpen,
         showAssistant,
+        showAgenda,
     };
 }

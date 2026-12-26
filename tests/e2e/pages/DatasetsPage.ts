@@ -5,7 +5,7 @@ export class DatasetsPage extends BasePage {
   get heading() { return this.page.locator('h1:has-text("Datasets")'); }
   get newDatasetButton() { return this.page.locator('button:has-text("New Dataset")'); }
   get importFileButton() { return this.page.locator('button:has-text("Import File")'); }
-  get searchInput() { return this.page.getByPlaceholder('Search...'); }
+  get searchInput() { return this.page.getByPlaceholder('Search datasets...'); }
   get emptyState() { return this.page.getByText('No datasets yet'); }
 
   // Create modal

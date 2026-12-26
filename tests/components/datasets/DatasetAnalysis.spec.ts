@@ -123,6 +123,19 @@ describe('dataset chart configuration', () => {
     expect(screen.queryByRole('button', { name: 'PNG' })).toBeNull();
   });
 
+  it('exports the refreshed view with escaped labels and empty cells for gaps', async () => {
+    const downloads = captureDownloads();
+    const view = mount(DatasetChartBuilder, {
+      props: { schema, datasetId: 27, result: series, running: false, savedCharts: [saved] }, attachTo: document.body,
+    });
+    wrapper = view;
+    await fireEvent.click(btn(saved.name));
+    const data = { labels: ['Park 0', 'Park 31', 'A "gap"'], values: [55, 31, null] };
+    await view.setProps({ result: { ...series, chartType: 'bar', chartData: data, tableData: data } });
+    await fireEvent.click(btn('CSV'));
+    expect(await downloads.files[0].text()).toBe('Label,Value\n"Park 0",55\n"Park 31",31\n"A ""gap""",\n');
+  });
+
   it('restores a saved chart and regenerates it with its original aggregation and order', async () => {
     const view = mount(DatasetChartBuilder, {
       props: { schema, datasetId: 27, result: null, running: false, savedCharts: [saved] }, attachTo: document.body,

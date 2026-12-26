@@ -241,6 +241,7 @@
 </template>
 
 <script setup lang="ts">
+import { analysisCsv } from '../../services/datasets/analysisCsv';
 import type {
     DatasetChartType,
     DatasetChartConfig,
@@ -250,14 +251,14 @@ import type {
 } from '../../services/datasets/useDatasets';
 import { useId, ref, computed, watch, nextTick, onUnmounted, h } from 'vue';
 import { datasetChartConfiguration } from '../../services/datasets/chartConfiguration';
-import { Chart, registerables } from 'chart.js';
+import { Chart } from './chartTheme';
 import {
     formatDatasetValue as formatValue,
     formatDatasetLabel as formatLabel,
 } from '../../services/datasets/datasetFormatter';
 import HelpTip from '../ui/HelpTip.vue';
 
-Chart.register(...registerables);
+
 
 const formId = useId();
 
@@ -268,6 +269,7 @@ const props = defineProps<{
     filters?: { field: string; operator: string; value: string }[];
     datasetId: number;
     savedCharts?: DatasetChart[];
+    restoredConfig?: DatasetChartConfig;
     mode?: 'full' | 'sidebar' | 'display';
     preselectedChartType?: string;
 }>();
@@ -280,6 +282,7 @@ const emit = defineEmits<{
     run: [operation: string, params: Record<string, unknown>];
     save: [name: string, config: DatasetChartConfig];
     deleteSavedChart: [chartId: number];
+    openView: [chart: DatasetChart];
 }>();
 
 const chartTypes = [
@@ -321,16 +324,23 @@ const handleSaveChart = () => {
     saveChartName.value = '';
 };
 
-const loadSavedChart = (chart: DatasetChart) => {
-    const c = chart.config;
+function applyConfig(c: DatasetChartConfig) {
     if (c.chartType) config.value.chartType = c.chartType;
     if (c.xField) config.value.xField = c.xField;
-    if (c.yField !== undefined) config.value.yField = c.yField;
+    config.value.yField = c.yField ?? '';
     if (c.aggregation) config.value.aggregation = c.aggregation;
     if (c.sortBy) config.value.sortBy = c.sortBy;
     if (c.sortOrder) config.value.sortOrder = c.sortOrder;
     if (c.limit) config.value.limit = c.limit;
-    // Auto-generate after loading
+}
+watch(() => props.restoredConfig, c => { if (c) applyConfig(c); }, { immediate: true });
+
+const loadSavedChart = (chart: DatasetChart) => {
+    if (props.mode === 'sidebar') {
+        emit('openView', chart);
+        return;
+    }
+    applyConfig(chart.config);
     handleGenerate();
 };
 
@@ -433,21 +443,7 @@ const exportAsImage = () => {
 
 const exportCsv = () => {
     if (!props.result?.tableData) return;
-    const td = props.result.tableData;
-    let csv = '';
-
-    if (td.labels && td.values) {
-        csv = 'Label,Value\n';
-        td.labels.forEach((l: string, i: number) => {
-            csv += `"${l}",${td.values[i]}\n`;
-        });
-    } else if (td.columns && td.rows) {
-        csv = td.columns.join(',') + '\n';
-        td.rows.forEach(row => {
-            csv += (Array.isArray(row) ? row : [row]).map(v => `"${v}"`).join(',') + '\n';
-        });
-    }
-
+    const csv = analysisCsv(props.result.tableData);
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

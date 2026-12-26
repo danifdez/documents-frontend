@@ -1,6 +1,6 @@
 <template>
-    <div v-bind="$attrs" class="h-full flex flex-col overflow-hidden px-6 py-4">
-        <div class="flex-shrink-0">
+    <div v-bind="$attrs" class="h-full flex flex-col overflow-hidden px-3 py-2">
+        <div v-if="!pane" class="flex-shrink-0">
             <Breadcrumb :items="breadcrumbItems" />
         </div>
 
@@ -10,133 +10,85 @@
 
         <div v-else-if="error" class="flex justify-center items-center flex-1">
             <p class="text-red-500">Error: {{ error }}</p>
+            <button type="button" class="btn-secondary" @click="loadResourceDetails">Retry</button>
         </div>
 
-        <!-- Pending Confirmation View: Full width, no sidebar -->
-        <div v-else-if="isPendingConfirmation" class="flex-1 overflow-hidden min-h-0 flex flex-col">
-            <div class="bg-surface-elevated p-4 shadow rounded-lg flex-shrink-0">
-                <div class="flex items-center mb-4">
-                    <IconType :mimeType="resource.mimeType" />
-                    <div class="flex items-center flex-grow">
-                        <h1 class="text-2xl font-bold text-text-primary mr-3 px-2 py-1">{{ resource.name }}</h1>
-                        <OfflineToggle v-if="resource?.id" type="resource" :id="resource.id" />
+        <div v-else-if="isPendingConfirmation" class="extraction-review flex-1 min-h-0 bg-surface-elevated">
+            <section class="review-grid" :style="{ '--review-share': reviewShare + '%' }" :class="{ 'review-media': isAudioFile || isVideoFile }">
+                <div class="flex flex-col min-w-0 min-h-0 overflow-hidden">
+                    <header class="review-heading border-b border-border">
+                        <IconType :mimeType="resource.mimeType" />
+                        <h1 class="truncate flex-1" :title="resource.name">{{ resource.name }}</h1>
+                        <input v-if="!isAudioFile && !isVideoFile" type="range" min="32" max="68" step="2"
+                            class="w-16 accent-accent" aria-label="Original preview size" v-model.number="reviewShare" />
+                        <OfflineToggle v-if="resource.id" type="resource" :id="resource.id" />
+                    </header>
+                    <ResourcePlayer v-if="isAudioFile || isVideoFile" :resource-id="resourceId" :video="isVideoFile"
+                        class="max-h-[22vh]" :src="`${apiBaseUrl}/resources/${resourceId}/view`" />
+                    <div v-else class="flex-1 min-h-0 overflow-auto">
+                        <h3 class="sr-only">Original Document</h3>
+                        <iframe v-if="isPreviewableHtmlFile" class="w-full h-full" :srcdoc="rawHtmlContent"
+                            sandbox="allow-same-origin" title="HTML Preview"></iframe>
+                        <PdfReader v-else-if="isPdfFile" :key="resourceId" :resource-id="resourceId"
+                            :name="resource.originalName || 'PDF Preview'" :src="`${apiBaseUrl}/resources/${resourceId}/view`" review />
+                        <div v-else class="p-3 text-text-muted">Preview not available for this file type</div>
                     </div>
                 </div>
-                <!-- Warning banner when pending confirmation -->
-                <div class="p-3 bg-yellow-50 border border-yellow-200 rounded-lg dark:bg-yellow-900/20 dark:border-yellow-700">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center">
-                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-yellow-600 mr-2"
-                                viewBox="0 0 20 20" fill="currentColor">
-                                <path fill-rule="evenodd"
-                                    d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
-                                    clip-rule="evenodd" />
-                            </svg>
-                            <span class="text-sm font-medium text-yellow-800 dark:text-yellow-200">Resource pending confirmation - Review and
-                                confirm the extracted content</span>
-                        </div>
-                        <Button @click="confirmResourceExtraction" :disabled="isConfirming" variant="primary"
-                            class="ml-4">
-                            <svg aria-hidden="true" v-if="isConfirming" class="animate-spin h-4 w-4 mr-2 inline-block"
-                                xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
-                                    stroke-width="4"></circle>
-                                <path class="opacity-75" fill="currentColor"
-                                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
-                                </path>
-                            </svg>
+                <div class="flex flex-col min-w-0 min-h-0 border-l border-border">
+                    <header class="review-heading border-b border-border">
+                        <h3 class="flex-1 truncate">Extracted Content (Editable)</h3>
+                        <Button @click="saveReview" :disabled="isSaving || isConfirming" variant="secondary">
+                            {{ isSaving ? 'Saving...' : savedSuccessfully ? '✓ Saved' : 'Save Changes' }}
+                        </Button>
+                    </header>
+                    <div class="flex items-center justify-between flex-wrap gap-1 px-3 py-1 bg-yellow-50 dark:bg-yellow-900/20">
+                        <span class="text-sm text-yellow-800 dark:text-yellow-200">
+                            <span class="sr-only">Resource pending confirmation. </span>Review extraction
+                        </span>
+                        <Button @click="confirmResourceExtraction" :disabled="isSaving || isConfirming" variant="primary">
                             {{ isConfirming ? 'Confirming...' : 'Confirm Extraction' }}
                         </Button>
                     </div>
-                </div>
-            </div>
-
-            <!-- Content for pending confirmation -->
-            <div
-                class="border border-border rounded-lg px-5 py-4 flex-1 min-h-0 bg-surface-elevated mt-4 shadow overflow-hidden">
-                <div class="h-full flex flex-col">
-                    <div class="flex justify-end mb-2 gap-2">
-                        <Button @click="saveEdit" :disabled="isSaving" variant="primary">
-                            <svg aria-hidden="true" v-if="isSaving" class="animate-spin h-4 w-4 mr-2 inline-block"
-                                xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
-                                    stroke-width="4"></circle>
-                                <path class="opacity-75" fill="currentColor"
-                                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
-                                </path>
-                            </svg>
-                            {{ isSaving ? 'Saving...' : savedSuccessfully ? '✓ Saved' : 'Save Changes' }}
-                        </Button>
-                    </div>
-                    <!-- Audio/Video: player on top, content below -->
-                    <div v-if="isAudioFile || isVideoFile" class="flex-1 flex flex-col overflow-hidden">
-                        <div class="flex-shrink-0 mb-4">
-                            <audio v-if="isAudioFile" class="w-full"
-                                controls :src="`${apiBaseUrl}/resources/${resourceId}/view`" />
-                            <video v-else class="w-full max-h-[300px]"
-                                controls :src="`${apiBaseUrl}/resources/${resourceId}/view`" />
-                        </div>
-                        <div class="flex-1 overflow-hidden">
-                            <EditorContent ref="editorContentRef" :content="resource.content" :is-saving="isSaving"
-                                :saved-successfully="savedSuccessfully" context="resource"
-                                :reading-points-controller="readingPointsController"
-                                @content-change="handleEditContentChange" />
-                        </div>
-                    </div>
-                    <!-- Other types: split view with editor + original -->
-                    <div v-else class="flex-1 grid grid-cols-2 gap-4 overflow-hidden">
-                        <div class="flex flex-col h-full overflow-hidden">
-                            <h3 class="text-lg font-semibold mb-2 text-text-primary">Extracted Content (Editable)</h3>
-                            <div class="flex-1 overflow-hidden">
-                                <EditorContent ref="editorContentRef" :content="resource.content" :is-saving="isSaving"
-                                    :saved-successfully="savedSuccessfully" context="resource"
-                                    @content-change="handleEditContentChange" />
-                            </div>
-                        </div>
-                        <div class="flex flex-col h-full border-l border-border pl-4 overflow-hidden">
-                            <h3 class="text-lg font-semibold mb-2 text-text-primary">Original Document</h3>
-                            <div class="flex-1 overflow-auto">
-                                <iframe v-if="isPreviewableHtmlFile" class="w-full h-full min-h-[500px]" :srcdoc="rawHtmlContent"
-                                    sandbox="allow-same-origin" title="HTML Preview">
-                                </iframe>
-                                <iframe v-else-if="isPdfFile" class="w-full h-full min-h-[500px]"
-                                    :src="`${apiBaseUrl}/resources/${resourceId}/view#toolbar=0&navpanes=0&scrollbar=0&sidebar=0`"
-                                    type="application/pdf" :title="resource.originalName || 'PDF Preview'">
-                                </iframe>
-                                <div v-else class="text-text-muted">Preview not available for this file type</div>
-                            </div>
-                        </div>
+                    <div class="flex-1 min-h-0 overflow-hidden" :inert="isSaving || isConfirming">
+                        <EditorContent ref="editorContentRef" :content="resource.content" :is-saving="isSaving"
+                            :saved-successfully="savedSuccessfully" context="resource"
+                            :reading-points-controller="isAudioFile || isVideoFile ? readingPointsController : undefined"
+                            @content-change="editReview" />
                     </div>
                 </div>
-            </div>
+            </section>
         </div>
 
         <!-- Normal View: with sidebar -->
-        <div v-else class="grid grid-cols-1 gap-4 flex-1 overflow-hidden min-h-0"
-            :class="[splitViewActive ? 'lg:grid-cols-2' : showSidebar ? 'md:grid-cols-4' : 'md:grid-cols-1', { 'drag-over': isDragOver }]"
+        <div v-else class="resource-layout relative grid grid-cols-1 gap-3 flex-1 overflow-hidden min-h-0"
+            :style="comparison ? {'--pdf-share': reviewShare+'%'} : {}"
+            :class="[splitViewActive ? 'lg:grid-cols-2' : showSidebar ? 'md:grid-cols-4' : 'md:grid-cols-1', { 'drag-over': isDragOver, 'pdf-comparison': comparison }]"
             @dragover="onDragOver" @dragenter="onDragEnter" @dragleave="onDragLeave" @drop="onDrop">
             <div class="flex flex-col overflow-hidden min-h-0"
                 :class="[splitViewActive ? 'lg:col-span-1' : showSidebar ? 'md:col-span-3' : 'md:col-span-1', { 'split-view-active': splitViewActive }]">
-                <div class="bg-surface-elevated p-4 flex-shrink-0">
-                    <div class="flex items-center mb-4">
+                <div v-if="!compactPdf" class="bg-surface-elevated px-1 pb-1 flex-shrink-0">
+                    <div class="flex items-center mb-1">
                         <IconType :mimeType="resource.mimeType" />
-                        <div class="flex items-center flex-grow">
+                        <div class="flex items-center flex-grow min-w-0">
                             <input aria-label="Resource name" v-if="isEditingName" v-model="editResourceName" @input="handleResourceNameChange"
                                 @keyup.enter="saveResourceName" @keyup.escape="cancelNameEdit" @blur="handleBlur"
                                 type="text"
                                 class="text-2xl font-bold bg-transparent border border-border rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent mr-3 flex-grow text-text-primary"
                                 placeholder="Resource name..." ref="nameInput" />
                             <h1 v-else @dblclick="startNameEdit"
-                                class="text-2xl font-bold mr-3 cursor-pointer hover:bg-surface-hover px-2 py-1 rounded text-text-primary"
+                                class="truncate text-base font-semibold mr-2 cursor-pointer hover:bg-surface-hover px-2 py-1 rounded text-text-primary"
                                 title="Double-click to edit">{{ resource.name }}</h1>
                         </div>
-                        <Button @click="confirmRemoveResource" variant="danger" size="small" title="Remove Resource">
+                        <button v-if="isMarkdown && !isEditMode && displayMode==='extracted'" class="btn-secondary" :aria-pressed="showMarkdown" @click="toggleMarkdown">Source / Reader</button>
+                        <TableImport v-if="featureStore.isEnabled('datasets') && resource.content?.toLowerCase().includes('<table') && !isEditMode"
+                            :resource-id="Number(resourceId)" :project-id="resource.project?.id" :name="resource.title || resource.name || 'Resource tables'" :html="resource.content"/>
+                        <IconButton v-if="!compactPdf" icon="sidebar" label="Resource properties" :active="inspectorOpen" @click="inspectorOpen=!inspectorOpen"/>
+                        <Button @click="confirmRemoveResource" variant="secondary" size="small" title="Remove Resource">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none"
                                 viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round"
                                     d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                             </svg>
-                            Remove
                         </Button>
                     </div>
                     <!-- Toolbar (not shown for images or during extraction) -->
@@ -147,7 +99,7 @@
                         @cancelEdit="cancelEdit" @changeDisplayMode="handleDisplayMode"
                         :hasExtractedContent="hasExtractedContent" :hasTranslatedContent="hasTranslatedContent"
                         :hasWorkspace="!!workspaceDocument" :hide-workspace="isWorkspaceShownInSplit"
-                        :hide-original="isAudioFile"
+                        :hide-original="isAudioFile && !resource.transcriptSegments?.length"
                         :is-edit-mode="isEditMode" @ask="showChat = true" :extractedContent="resource.content"
                         :translatedContent="resource.translatedContent" :sourceLanguage="resource.language || ''"
                         :defaultLanguage="defaultLanguage" @summarize="handleSummarizeExecution" @translate="handleTranslate"
@@ -168,13 +120,13 @@
                                     d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
                                 </path>
                             </svg>
-                            <span class="text-sm font-medium text-blue-800 dark:text-blue-200">Extracting content... Only original view is
+                            <span class="text-sm font-medium text-text-secondary">Extracting content... Only original view is
                                 available.</span>
                         </div>
                     </div>
                 </div>
 
-                <div class="bg-surface-elevated mt-4 flex-1 min-h-0 flex flex-col overflow-hidden"
+                <div class="bg-surface-elevated flex-1 min-h-0 flex flex-col overflow-hidden"
                     :class="(displayMode === 'raw' || displayMode === 'workspace' || isAudioFile) ? 'p-0' : 'px-5 py-4'">
                     <div v-if="isEditMode && editType !== 'overview'" class="w-full flex-1 overflow-y-auto">
                         <EditorContent ref="editorContentRef" :content="editContent" :is-saving="false"
@@ -283,16 +235,19 @@
                         </div>
                     </div>
                     <div v-else-if="displayMode === 'relationships'" class="flex-1 min-h-0">
-                        <ResourceRelationships :resource-id="Number(resourceId)" :project-id="resource.project?.id" />
+                        <ResourceRelationships :resource-name="resource.name" :resource-id="Number(resourceId)" :project-id="resource.project?.id" />
                     </div>
                     <ResourceDocumentEditor v-else-if="displayMode === 'workspace' && workspaceDocument"
                         ref="workspaceEditor" v-model="workspaceDocument" variant="workspace"
                         @open-split="activateWorkspaceSplitView" />
+                    <TimedTranscript ref="transcript" @corrected="onCorrected" v-else-if="displayMode==='raw' && (isAudioFile||isVideoFile) && resource.transcriptSegments?.length"
+                        :key="resourceId" :resource-id="resourceId" :video="isVideoFile" :name="resource.originalName||resource.name||'Recording'"
+                        :segments="resource.transcriptSegments" :target="sourceTime" @added="commentAdded" :src="`${apiBaseUrl}/resources/${resourceId}/view`"/>
                     <div v-else class="flex-1 min-h-0" :class="displayMode === 'raw' && !isAudioFile ? 'h-full' : 'overflow-y-auto'">
                         <!-- Audio: player on top + content below -->
                         <div v-if="isAudioFile" class="flex flex-col h-full">
                             <div class="flex-shrink-0 px-5 pt-4">
-                                <audio class="w-full" controls
+                                <ResourcePlayer :resource-id="resourceId"
                                     :src="`${apiBaseUrl}/resources/${resourceId}/view`" />
                             </div>
                             <div class="flex-1 overflow-y-auto px-5 py-4">
@@ -314,6 +269,12 @@
                             </div>
                         </div>
                         <!-- Other types: existing behavior -->
+                        <div v-else-if="isMarkdown && showMarkdown && displayMode==='extracted'" class="grid grid-cols-1 lg:grid-cols-2 h-full min-h-0 divide-x divide-border overflow-auto">
+                            <pre class="whitespace-pre-wrap break-words overflow-auto bg-surface p-6 text-sm leading-7" aria-label="Markdown source">{{markdownText}}</pre>
+                            <HtmlContent ref="extractedContent" :content="resource.content" :resource-id="String(resource.id)" :display-mode="displayMode"
+                                :has-workspace="!!workspaceDocument" :reading-points-controller="readingPointsController"
+                                @send-selection-to-workspace="handleToolbarSendSelection" @send-selection-to-doc="handleSendToDoc" @summarize-selection="handleSummarizeSelection"/>
+                        </div>
                         <HtmlContent v-else-if="!isImageFile && displayMode === 'extracted' && resource.id"
                             ref="extractedContent" :content="resource.content" :resource-id="String(resource.id)"
                             :display-mode="displayMode" :has-workspace="!!workspaceDocument"
@@ -332,14 +293,60 @@
                         <ResourceMediaPreview v-else-if="displayMode === 'raw' || isImageFile"
                             :resourceId="resourceId" :mimeType="resource.mimeType"
                             :originalName="resource.originalName" :content="rawHtmlContent"
-                            :baseUrl="apiBaseUrl" :isHtml="isPreviewableHtmlFile && displayMode === 'raw'"
+                            :page="sourcePage" :quote="sourceQuote" @added="commentAdded" :baseUrl="apiBaseUrl" :isHtml="isPreviewableHtmlFile && displayMode === 'raw'"
                             :isPdf="isPdfFile && displayMode === 'raw'" :isImage="isImageFile"
                             :isVideo="isVideoFile && displayMode === 'raw'"
-                            :isAudio="false" />
+                            :isAudio="false">
+                            <template v-if="compactPdf" #actions>
+                                <IconButton icon="sidebar" label="Resource properties" :active="inspectorOpen" @click="inspectorOpen=!inspectorOpen"/>
+                                <Dropdown label="File options" menu-class-name="!w-56 !z-40 max-h-[65vh] overflow-y-auto">
+                                    <template #trigger="{open}"><IconButton icon="more" label="File options" :active="open" aria-haspopup="menu" :aria-expanded="open"/></template>
+                                    <DropdownItem v-if="hasExtractedContent" @click="handleDisplayMode('extracted')">Extracted text</DropdownItem>
+                                    <DropdownItem v-if="workspaceDocument" @click="handleDisplayMode('workspace')">Open workspace</DropdownItem>
+                                    <DropdownItem v-else @click="handleCreateWorkspace">Create workspace</DropdownItem>
+                                    <DropdownItem v-if="resource.summary || resource.keyPoints?.length || resource.keywords?.length" @click="handleDisplayMode('overview')">Overview</DropdownItem>
+                                    <DropdownItem v-if="featureStore.isEnabled('relationships')" @click="handleDisplayMode('relationships')">Relationships</DropdownItem>
+                                    <hr class="border-border my-1"/>
+                                    <DropdownItem @click="showChat = true">Ask Assistant</DropdownItem>
+                                    <DropdownItem v-if="!resource.summary" @click="handleSummarizeExecution">Generate summary</DropdownItem>
+                                    <DropdownItem v-if="!resource.keyPoints?.length" @click="handleKeyPointsExecution">Extract key points</DropdownItem>
+                                    <DropdownItem v-if="!resource.keywords?.length" @click="handleKeywordsExecution">Generate keywords</DropdownItem>
+                                    <DropdownItem v-if="!resource.entities?.length && featureStore.isEnabled('relationships')" @click="handleExtractEntities">Extract entities</DropdownItem>
+                                    <DropdownItem v-if="hasTranslatedContent" @click="handleDisplayMode('translated')">Translation</DropdownItem>
+                                    <DropdownItem v-else @click="handleTranslate">Translate…</DropdownItem>
+                                    <hr class="border-border my-1"/>
+                                    <DropdownItem @click="downloadResource">Download original</DropdownItem>
+                                    <DropdownItem @click="confirmRemoveResource">Remove Resource</DropdownItem>
+                                </Dropdown>
+                            </template>
+                        </ResourceMediaPreview>
                     </div>
                 </div>
             </div>
 
+            <section v-if="comparison" class="flex flex-col min-h-0 min-w-0 overflow-auto bg-surface-elevated">
+                <header class="review-heading border-b border-border flex-wrap">
+                    <select aria-label="Compare original with" v-model="comparison" class="workspace-filter">
+                        <option v-if="hasTranslatedContent" value="translated">Translation</option>
+                        <option v-if="hasExtractedContent" value="extracted">Extracted text</option>
+                        <option v-if="resource.summary || resource.keyPoints?.length || resource.keywords?.length" value="overview">Overview</option>
+                    </select>
+                    <input type="range" class="w-16 accent-accent" min="32" max="68" aria-label="Original preview size" v-model.number="reviewShare" />
+                    <IconButton class="ml-auto" icon="close" label="Close comparison" @click="comparison=null" />
+                </header>
+                <ResourceOverview v-if="comparison==='overview'" :links="sourceLinks" @locate="showSource" :summary="resource.summary" :keyPoints="resource.keyPoints" :keywords="resource.keywords"/>
+                <div v-else class="flex-1 min-h-0 overflow-auto" @click="choosePassage">
+                    <div v-if="isPdfFile" class="sticky top-0 z-10 bg-surface-elevated px-3 py-2 text-xs border-b border-border text-text-muted" role="status">
+                        <button v-if="passage" class="text-accent" @click.stop="showSource(passage)">Show on page {{ passage.sourcePage }}</button>
+                        <span v-else-if="unmatched">No unique page match. Original position retained.</span>
+                        <span v-else-if="sourceLinks.size">Select a passage to locate it in the original.</span>
+                        <span v-else>No verified page links.</span>
+                    </div>
+                    <HtmlContent :key="comparison" :content="comparison==='translated'?resource.translatedContent:resource.content"
+                        :resource-id="String(resource.id)" :display-mode="comparison" :reading-points-controller="readingPointsController"
+                        @send-selection-to-doc="handleSendToDoc" @send-selection-to-workspace="handleToolbarSendSelection"/>
+                </div>
+            </section>
             <ResourceDocumentEditor v-if="splitViewActive && splitDocument" ref="splitEditor"
                 v-model="splitDocument" variant="split" class="split-document-panel" @close="closeSplitView" />
 
@@ -381,44 +388,26 @@
                 </div>
             </div>
 
-            <div v-if="!splitViewActive && showSidebar" class="md:col-span-1 flex flex-col overflow-hidden min-h-0">
-                <div class="flex-shrink-0 px-1">
-                    <div class="flex items-center gap-1 mb-2">
-                        <ButtonGroup>
-                            <Button variant="secondary" size="small" :active="viewSideBar === 'properties'"
-                                @click="viewSideBar = 'properties'">
-                                Props
-                            </Button>
-                            <Button v-if="hasExtractedContent" variant="secondary" size="small" :active="viewSideBar === 'index'"
-                                @click="(viewSideBar = 'index', refreshTocFromChild())">
-                                Index
-                            </Button>
-                            <Button v-if="!isImageFile" variant="secondary" size="small" :active="viewSideBar === 'comments'"
-                                @click="viewSideBar = 'comments'">
-                                Comments
-                            </Button>
-                            <Button v-if="shouldShowEntitiesTab" variant="secondary" size="small"
-                                :active="viewSideBar === 'entities'" @click="viewSideBar = 'entities'">
-                                <span class="flex items-center gap-1">
-                                    Entities
-                                    <span v-if="hasPendingEntities"
-                                        class="inline-flex items-center px-1.5 py-0 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700">
-                                        !
-                                    </span>
-                                </span>
-                            </Button>
-                            <Button v-if="!isImageFile" variant="secondary" size="small"
-                                :active="viewSideBar === 'dates'" @click="viewSideBar = 'dates'">
-                                Dates
-                            </Button>
-                        </ButtonGroup>
-                    </div>
+            <div v-if="!splitViewActive && showSidebar" class="pane-inspector md:col-span-1 flex flex-col overflow-hidden min-h-0">
+                <div class="flex items-center justify-between shrink-0 mb-2 px-1">
+                    <Dropdown label="Inspector" menu-class-name="!left-0 !right-auto !z-40">
+                        <template #trigger="{open}">
+                            <button type="button" class="btn-secondary" aria-label="Choose resource panel" :aria-expanded="open" aria-haspopup="menu">
+                                {{ inspectorLabels[viewSideBar] }} <span aria-hidden="true">⌄</span>
+                            </button>
+                        </template>
+                        <DropdownItem v-for="id in inspectorOptions" :key="id" @click="selectInspector(id)">
+                            <span class="flex justify-between gap-2"><span>{{inspectorLabels[id]}}</span>
+                            <span v-if="viewSideBar===id" class="text-accent">✓</span><span v-else-if="id==='entities' && hasPendingEntities">!</span></span>
+                        </DropdownItem>
+                    </Dropdown>
+                    <IconButton icon="close" label="Close properties" @click="inspectorOpen=false" />
                 </div>
 
                 <div class="overflow-y-auto flex-1 min-h-0">
                     <Properties v-if="viewSideBar === 'properties'" :resource="resource"
                         @resource:updated="applyPropertyUpdate" />
-                    <CommentSidebar v-else-if="viewSideBar === 'comments'" :resource-id="String(resource.id)"
+                    <CommentSidebar ref="commentPanel" @source="showSource" v-else-if="viewSideBar === 'comments'" :resource-id="String(resource.id)"
                         @comment-clicked="findAndHighlightResourceComment"
                         @comment-deleted="removeResourceCommentMark" />
                     <div v-else-if="viewSideBar === 'index'" class="bg-surface-elevated rounded-2xl border border-border flex flex-col">
@@ -469,6 +458,10 @@
                                 @click="datesView = 'timeline'">Timeline</Button>
                             <Button variant="secondary" size="small" @click="refreshDates">Refresh</Button>
                         </ButtonGroup>
+                        <div v-if="promotedDate" role="status" class="rounded-md p-3 bg-accent-subtle text-sm">
+                            <p>Added “{{ promotedDate.title }}” to the timeline</p>
+                            <router-link :to="'/timeline/' + promotedDate.id" class="text-accent underline">Open timeline</router-link>
+                        </div>
                         <DatesList v-if="datesView === 'list'" :dates="resourceDates" :loading="datesLoading"
                             :resource-publication-date="resource.publicationDate"
                             @select="handleDateSelect" @remove="handleDateRemove"
@@ -497,6 +490,16 @@
             :date="promoteDate"
             @promoted="handlePromoted" />
 
+        <Modal :model-value="!!pendingLeave" title="Save extraction changes?" :close-on-backdrop="!isSaving"
+            @update:model-value="resolveLeave(false)" @closed="restoreReviewFocus">
+            <p class="break-words">You have unsaved changes in {{ resource.name }}.</p>
+            <p v-if="leaveFailed" role="alert">Could not save your edits. Stay here or retry.</p>
+            <template #footer>
+                <Button variant="secondary" :disabled="isSaving" @click="resolveLeave(false)">Stay</Button>
+                <Button variant="danger" :disabled="isSaving" @click="discardReview">Discard edits</Button>
+                <Button :disabled="isSaving" @click="saveAndLeave">Save and leave</Button>
+            </template>
+        </Modal>
         <!-- Confirm Modals -->
         <ConfirmModal :is-open="showRemoveResourceModal" title="Remove Resource"
             message="Are you sure you want to remove this resource? This action cannot be undone." confirm-text="Remove"
@@ -512,6 +515,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { useResource, type Resource } from '../services/resources/useResource';
 import { useResourceIcon } from '../composables/useResourceIcon';
 import { useDocument, type DocumentRecord } from '../services/documents/useDocument';
+import Modal from '../components/ui/Modal/Modal.vue';
+import { sessionKey } from '../composables/useWorkbench';
 import Breadcrumb from '../components/ui/Breadcrumb.vue';
 import OfflineToggle from '../components/OfflineToggle.vue';
 import EditorContent from '../components/editor/EditorContent.vue';
@@ -532,8 +537,13 @@ import IconType from '../components/resources/IconType.vue';
 import FloatingSearchBox from '../components/ui/FloatingSearchBox.vue';
 import { useGlobalKeyboard } from '../composables/useGlobalKeyboard';
 import HtmlContent from '../components/contents/HtmlContent.vue';
+import { blockSelector, normalizePassage, passageLinks, type PassageLink } from '../components/resources/passageLinks';
 import ResourceOverview from '../components/resources/ResourceOverview.vue';
 import ResourceRelationships from '../components/resources/ResourceRelationships.vue';
+import ResourcePlayer from '../components/resources/ResourcePlayer.vue';
+import TableImport from '../components/resources/TableImport.vue';
+import PdfReader from '../components/resources/PdfReader.vue';
+import TimedTranscript from '../components/resources/TimedTranscript.vue';
 import ResourceMediaPreview from '../components/resources/ResourceMediaPreview.vue';
 import ResourceDocumentEditor from '../components/resources/ResourceDocumentEditor.vue';
 import CommentSidebar from '../components/comments/CommentSidebar.vue';
@@ -550,6 +560,8 @@ import { useModelExecutions, type ExecutionCreated } from '../services/model/use
 import { useElectronApi } from '../composables/useElectronApi';
 import type { ResourceDate } from '../types/ResourceDate';
 import Button from '../components/ui/Button.vue';
+import Dropdown from '../components/ui/Dropdown.vue';
+import DropdownItem from '../components/ui/DropdownItem.vue';
 import ButtonGroup from '../components/ui/ButtonGroup.vue';
 import ConfirmModal from '../components/ui/ConfirmModal.vue';
 import SendToDocModal from '../components/contents/SendToDocModal.vue';
@@ -566,6 +578,13 @@ defineOptions({
 const router = useRouter();
 
 
+import IconButton from '../components/ui/IconButton.vue';
+import { usePane } from '../composables/useWorkbench';
+const transcript=ref<InstanceType<typeof TimedTranscript>>();
+function onCorrected(index:number,segment:NonNullable<Resource['transcriptSegments']>[number]){
+    if(resource.value.transcriptSegments)resource.value.transcriptSegments[index]=segment;
+}
+const pane=usePane();
 const route = useRoute();
 const resourceId = computed(() => route.params.id as string);
 const { loadResource, updateResource, error, isLoading } = useResource();
@@ -582,6 +601,20 @@ const projectStore = useProjectStore();
 const featureStore = useFeatureStore();
 const notification = useNotification();
 const { getLanguage } = useElectronApi();
+const isMarkdown = computed(() => resource.value?.mimeType === 'text/markdown' || /\.md$/i.test(resource.value?.originalName || ''));
+const showMarkdown=ref(false), markdownText=ref('');
+watch(resourceId,()=>{showMarkdown.value=false; markdownText.value='';});
+async function toggleMarkdown() {
+    showMarkdown.value=!showMarkdown.value;
+    const id=resourceId.value;
+    if (!showMarkdown.value || markdownText.value) return;
+    try {
+        const text=await fetchRawFileText(id);
+        if(id===resourceId.value) markdownText.value=text;
+    } catch {
+        if(id===resourceId.value) { showMarkdown.value=false; notification.error('Could not load Markdown source'); }
+    }
+}
 const rawHtmlContent = ref<string>('');
 const displayMode = ref<ResourceDisplayMode>('extracted');
 const splitViewActive = ref(false);
@@ -592,6 +625,22 @@ const editorContentRef = ref<InstanceType<typeof EditorContent> | null>(null);
 const splitEditor = ref();
 const workspaceEditor = ref();
 const viewSideBar = ref<'properties' | 'comments' | 'index' | 'entities' | 'dates'>('properties');
+const inspectorLabels = { properties:'Properties', index:'Index', comments:'Comments', entities:'Entities', dates:'Dates' };
+type InspectorId = keyof typeof inspectorLabels;
+const inspectorOptions = computed(() => (Object.keys(inspectorLabels) as InspectorId[]).filter(id => {
+    if (id === 'index') return hasExtractedContent.value;
+    if (id === 'entities') return shouldShowEntitiesTab.value;
+    if (id === 'comments' || id === 'dates') return !isImageFile.value;
+    return true;
+}));
+function selectInspector(id:InspectorId) {
+    viewSideBar.value = id;
+    if (pane && isPdfFile.value) {
+        try { sessionStorage.setItem(sessionKey() + '-inspector-' + resourceId.value, id); }
+        catch { /* The preference is optional. */ }
+    }
+    if (id === 'index') refreshTocFromChild();
+}
 const datesView = ref<'list' | 'timeline'>('list');
 
 // Reading points (marcas de lectura y puntos de libro) del recurso.
@@ -640,7 +689,9 @@ const handleDatePromote = (d: ResourceDate) => {
     showPromoteModal.value = true;
 };
 
+const promotedDate = ref<{ id: number; title: string } | null>(null);
 const handlePromoted = (payload: { timelineId: number; event: { title: string; date: string } }) => {
+    promotedDate.value = { id: payload.timelineId, title: payload.event.title };
     notification.success?.(`Added "${payload.event.title}" (${payload.event.date}) to timeline.`);
 };
 
@@ -648,6 +699,8 @@ watch(viewSideBar, (val) => {
     if (val === 'dates') refreshDates();
 });
 
+const reviewShare = ref(48);
+const reviewDirty = ref(false);
 const isPendingConfirmation = computed(() => resource.value.status === 'extracted');
 const {
     isEditMode,
@@ -697,9 +750,33 @@ const {
     appendHtmlFragment: appendWorkspaceHtmlFragment,
 } = useResourceWorkspace(resourceId, resource);
 
+
+const comparison=ref<'translated'|'overview'|'extracted'|null>(null);
+const sourceLinks = computed(() => comparison.value && isPdfFile.value
+    ? passageLinks(resource.value.content || '', resource.value.translatedContent || '')
+    : new Map<string, PassageLink>());
+const passage = ref<PassageLink>();
+const unmatched = ref(false);
+function choosePassage(event: MouseEvent) {
+    if (!(event.target instanceof Element) || !isPdfFile.value) return;
+    const block = event.target.closest(blockSelector);
+    if (!block?.closest('.resource-detail')) return;
+    passage.value = sourceLinks.value.get(normalizePassage(block.textContent || ''));
+    unmatched.value = !passage.value;
+}
+watch([comparison, resourceId, sourceLinks], () => {
+    passage.value = undefined;
+    unmatched.value = false;
+});
+watch(comparison, value=>{
+    try {
+        if(pane) sessionStorage.setItem(sessionKey()+'-compare-'+resourceId.value,value||'');
+    } catch { /* Optional preference */ }
+});
+const compactPdf=computed(()=>!!pane && isPdfFile.value && displayMode.value==='raw'&&!isExtracting.value);
 const isExtracting = computed(() => {
     if (isVideoFile.value || isAudioFile.value) return false;
-    return !resource.value.content || resource.value.content.trim().length === 0;
+    return resource.value.status==='extracting' && !resource.value.content?.trim();
 });
 const shouldShowEntitiesTab = computed(() =>
     featureStore.isEnabled('relationships') && (
@@ -709,7 +786,34 @@ const shouldShowEntitiesTab = computed(() =>
     )
 );
 const isWorkspaceSplitView = computed(() => splitViewActive.value && splitDocument.value?.id === workspaceDocument.value?.id);
-const showSidebar = computed(() => !isWorkspaceSplitView.value);
+const inspectorOpen=ref(!pane);
+const commentPanel=ref<{reload:()=>Promise<unknown>}>();
+function commentAdded(){
+    void commentPanel.value?.reload();
+    inspectorOpen.value=true;
+    viewSideBar.value='comments';
+}
+const sourcePage=ref<number>(),sourceTime=ref<number>(),sourceQuote=ref('');
+async function showSource(anchor:{sourcePage?:number;sourceTime?:number;quote?:string}){
+    sourcePage.value=undefined;
+    sourceTime.value=undefined;
+    await nextTick();
+    displayMode.value='raw';
+    sourcePage.value=anchor.sourcePage??undefined;
+    sourceTime.value=anchor.sourceTime??undefined;
+    sourceQuote.value=anchor.quote||'';
+}
+watch(()=>[resourceId.value,route.query.page,route.query.time],()=>{
+    const page=Number(route.query.page),time=Number(route.query.time);
+    sourcePage.value=Number.isInteger(page)&&page>0?page:undefined;
+    sourceTime.value=Number.isFinite(time)&&time>=0?time:undefined;
+    sourceQuote.value='';
+    if(sourcePage.value||sourceTime.value!==undefined)displayMode.value='raw';
+},{immediate:true});
+watch([inspectorOpen,splitViewActive,displayMode],([inspector,split,mode])=>{
+    if(inspector || split || mode!=='raw') comparison.value=null;
+});
+const showSidebar = computed(() => !comparison.value && inspectorOpen.value && !isWorkspaceSplitView.value);
 const displayModeForEntities = computed(() => toResourceContentMode(displayMode.value));
 
 const findAndHighlightResourceComment = (commentId: string) => {
@@ -843,7 +947,24 @@ const activeContents = computed(() => {
     return contents;
 });
 
-const handleDisplayMode = (mode: ResourceDisplayMode) => {
+async function flushEditors(){
+    for(const editor of [workspaceEditor.value,splitEditor.value]){
+        if(editor?.flush && !await editor.flush())return false;
+    }
+    return true;
+}
+const handleDisplayMode = async (mode: ResourceDisplayMode) => {
+    if (transcript.value?.canClose() === false) {
+        transcript.value?.focusDraft();
+        return;
+    }
+    if(workspaceEditor.value && !await flushEditors())return;
+    if(compactPdf.value && !splitViewActive.value && (mode==='translated'||mode==='overview'||mode==='extracted')) {
+        inspectorOpen.value=false;
+        comparison.value=mode;
+        return;
+    }
+    comparison.value=null;
     displayMode.value = mode;
 };
 
@@ -888,6 +1009,13 @@ const evidenceFromRoute = () => {
 };
 
 const focusEvidenceFromRoute = async () => {
+    const coordinates=[route.query.table,route.query.row,route.query.column].map(Number);
+    if(coordinates.every(n=>Number.isSafeInteger(n)&&n>0)&&resource.value.content){
+        displayMode.value='extracted';
+        await nextTick();
+        extractedContent.value?.focusCell?.(coordinates[0],coordinates[1],coordinates[2]);
+        return;
+    }
     const evidence = evidenceFromRoute();
     if (!evidence) return;
     if (resource.value.content?.trim().length) {
@@ -904,7 +1032,7 @@ const applyResourceOverviewMode = (data: Awaited<ReturnType<typeof loadResource>
 };
 
 const applyResourceContentDisplayMode = (data: Awaited<ReturnType<typeof loadResource>>) => {
-    if (!data.content || data.content.trim().length === 0 ||
+    if (isPdfFile.value || isAudioFile.value || !data.content || data.content.trim().length === 0 ||
         (data.mimeType && data.mimeType.startsWith('video/'))) {
         displayMode.value = 'raw';
     }
@@ -917,6 +1045,10 @@ const loadResourceDetails = async () => {
     try {
         const data = await loadResource(resourceId.value);
         resource.value = data;
+        savedReview.value = data.content ?? '';
+        reviewDirty.value = false;
+        pane?.describe({name:data.title||data.name||'Resource',projectId:data.project?.id,threadId:data.thread?.id});
+        pane?.beforeClose(async()=>transcript.value?.canClose()!==false && !isEditMode.value && !isEditingName.value && await flushEditors() && await canLeaveReview());
 
         applyResourceOverviewMode(data);
 
@@ -946,6 +1078,18 @@ const loadResourceDetails = async () => {
         await checkPendingEntities();
 
         applyResourceContentDisplayMode(data);
+        if (pane && isPdfFile.value) {
+            try {
+                const previous = sessionStorage.getItem(sessionKey() + '-inspector-' + resourceId.value);
+                viewSideBar.value = inspectorOptions.value.find(id => id === previous) ?? 'properties';
+            } catch { /* Keep the default panel. */ }
+        }
+        if(pane && route.query.resume && isPdfFile.value){
+            try {
+                const mode=sessionStorage.getItem(sessionKey()+'-compare-'+resourceId.value);
+                if((mode==='translated'&&hasTranslatedContent.value)||(mode==='overview'&&data.summary)||(mode==='extracted'&&hasExtractedContent.value))comparison.value=mode;
+            } catch { /* Optional preference */ }
+        }
 
         if (shouldLoadRawHtmlPreview()) {
             await loadRawHtmlContent();
@@ -978,14 +1122,14 @@ watch(resourceId, () => {
     readingPointsController.load();
 });
 
-watch(() => route.query.evidence, () => {
+watch(() => [route.query.evidence,route.query.table,route.query.row,route.query.column], () => {
     focusEvidenceFromRoute();
 });
 // Watch for content becoming available and switch from raw to extracted view
 watch(() => resource.value.content, (newContent, oldContent) => {
     // If we're in raw mode because there was no content, and content becomes available
     if (displayMode.value === 'raw' && newContent && newContent.trim().length > 0 && (!oldContent || oldContent.trim().length === 0)) {
-        if (!isVideoFile.value && !isAudioFile.value) {
+        if (!isPdfFile.value && !isVideoFile.value && !isAudioFile.value) {
             displayMode.value = 'extracted';
         }
     }
@@ -1008,7 +1152,8 @@ watch(() => resource.value.status, (newStatus, oldStatus) => {
     }
 });
 
-const closeSplitView = () => {
+const closeSplitView = async () => {
+    if(splitEditor.value && !await flushEditors())return;
     splitViewActive.value = false;
     splitDocument.value = null;
     splitResource.value = null;
@@ -1018,8 +1163,10 @@ const closeSplitView = () => {
 
 const removeResource = async () => {
     try {
+        if(!await flushEditors())return;
         await deleteResource(resourceId.value);
         notification.success('Resource removed successfully');
+        if(pane)return pane.removed();
 
         if (resource.value?.project?.id) {
             router.push(`/project/${resource.value.project.id}`);
@@ -1147,6 +1294,7 @@ const saveResourceName = async () => {
         });
 
         resource.value.name = editResourceName.value.trim();
+        pane?.describe({name:resource.value.title||resource.value.name,projectId:resource.value.project?.id,threadId:resource.value.thread?.id});
         nameSavedSuccessfully.value = true;
 
         setTimeout(() => {
@@ -1316,6 +1464,52 @@ const handleEntityHighlight = async (entity: ResourceListEntity) => {
     }
 };
 
+const savedReview = ref('');
+const pendingLeave = ref<((allow: boolean) => void) | null>(null);
+const leaveFailed = ref(false);
+function canLeaveReview(): Promise<boolean> {
+    if (pendingLeave.value || isSaving.value || isConfirming.value) return Promise.resolve(false);
+    if (!reviewDirty.value) return Promise.resolve(true);
+    leaveFailed.value = false;
+    return new Promise(resolve => { pendingLeave.value = resolve; });
+}
+function resolveLeave(allow: boolean) {
+    if (isSaving.value) return;
+    pendingLeave.value?.(allow);
+    pendingLeave.value = null;
+}
+function restoreReviewFocus() {
+    const editor = editorContentRef.value?.editor;
+    if (reviewDirty.value && !pendingLeave.value && editor && !editor.isDestroyed) {
+        editor.commands.focus(undefined, { scrollIntoView: false });
+    }
+}
+function discardReview() {
+    resource.value.content = savedReview.value;
+    reviewDirty.value = false;
+    resolveLeave(true);
+}
+async function saveAndLeave() {
+    await saveReview();
+    if (reviewDirty.value) leaveFailed.value = true;
+    else resolveLeave(true);
+}
+
+function editReview(content: string) {
+    if (content === resource.value.content) return;
+    handleEditContentChange(content);
+    reviewDirty.value = true;
+    savedSuccessfully.value = false;
+}
+
+async function saveReview() {
+    await saveEdit();
+    if (savedSuccessfully.value) {
+        savedReview.value = resource.value.content ?? '';
+        reviewDirty.value = false;
+    }
+}
+
 const confirmResourceExtraction = async () => {
     if (!isPendingConfirmation.value) {
         return;
@@ -1324,6 +1518,10 @@ const confirmResourceExtraction = async () => {
     isConfirming.value = true;
 
     try {
+        if (reviewDirty.value) {
+            await saveReview();
+            if (reviewDirty.value) return;
+        }
         await confirmExtraction(resourceId.value);
         notification.success('Resource confirmed successfully. Language detection execution created.');
 
@@ -1375,7 +1573,8 @@ const handleCreateWorkspace = async () => {
     }
 };
 
-const activateWorkspaceSplitView = () => {
+const activateWorkspaceSplitView = async () => {
+    if(!await flushEditors())return;
     if (workspaceDocument.value) {
         splitDocument.value = workspaceDocument.value;
         // When opening the workspace in split, switch back to resource 'Content' view
@@ -1477,6 +1676,38 @@ const handleSummarizeSelection = async (text: string) => {
 </script>
 
 <style scoped>
+.resource-layout.pdf-comparison {grid-template-columns: minmax(0,var(--pdf-share)) minmax(0,1fr); grid-template-rows:minmax(0,1fr);}
+
+.extraction-review {
+    container-type: inline-size;
+    overflow: auto;
+}
+.review-grid {
+    display: grid;
+    grid-template-columns: var(--review-share) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    min-height: 340px;
+}
+.review-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 12px;
+    font-weight: 600;
+}
+.review-media {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(300px, 1fr);
+}
+@container (max-width: 720px) {
+    .review-grid:not(.review-media) {
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(220px, var(--review-share)) minmax(280px, 1fr);
+    }
+}
+
 .resource-detail h1 {
     font-size: 1.5rem;
     font-weight: bold;

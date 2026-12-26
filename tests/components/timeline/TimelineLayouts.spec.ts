@@ -32,6 +32,31 @@ describe.each([
   { name: 'horizontal', component: TimelineHorizontal, block: 'nearest', inline: 'center' },
   { name: 'vertical', component: TimelineVertical, block: 'center', inline: 'nearest' },
 ])('$name timeline layout', ({ component, block, inline }) => {
+  it('cycles all events on one date without covering a marker', async () => {
+    const sameDay = events.map(e => ({ ...e, date: events[0].date }));
+    const view = render(component, { props: { ...defaults, events: sameDay } });
+    for (const e of [...sameDay, sameDay[0]]) {
+      const marker = screen.getByRole('button', { name: /4 events on/ });
+      expect(marker.getAttribute('aria-label')).toContain(e.title);
+      await fireEvent.click(marker);
+      expect(view.emitted()['edit-event'].at(-1)).toEqual([e]);
+      await view.rerender({ highlightedEventId: e.id });
+    }
+  });
+
+  it('can expand breaks and omits intervals outside the focused epoch', async () => {
+    const second = { ...epoch, id: 'later', name: 'Later', startDate: '1910-01-10', endDate: '1911-01-01' };
+    render(component, { props: { ...defaults, epochs: [epoch, second] } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Expand axis breaks' }));
+    expect(screen.queryByRole('img', { name: 'Timeline axis break' })).toBeNull();
+    await fireEvent.click(screen.getByText('Collapse axis breaks'));
+    expect(screen.getByRole('img', { name: 'Timeline axis break' })).toBeTruthy();
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Later' })[0]);
+    expect(screen.queryByRole('img', { name: 'Timeline axis break' })).toBeNull();
+    expect(screen.queryByText('Catalogue opens')).toBeNull();
+    expect(screen.getByText('First loan')).toBeTruthy();
+  });
+
   it('renders a break between distant groups and preserves event details in cards', async () => {
     const view = render(component, { props: defaults });
     expect(screen.getAllByRole('img', { name: 'Timeline axis break' })).toHaveLength(1);

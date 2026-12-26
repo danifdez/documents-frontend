@@ -62,7 +62,7 @@ describe('CellAnchorPopover', () => {
       anchor: { ...anchor, page: null, quote: '', extractedAt: '', editedByUser: false },
       anchorRect: new DOMRect(window.innerWidth - 20, window.innerHeight - 20, 20, 20),
     });
-    const unavailable = await screen.findByText('Source unavailable (deleted)');
+    const unavailable = await screen.findByText('Source unavailable');
     expect(unavailable.closest('div.fixed')?.getAttribute('style')).toContain('left: ' + Math.max(8, window.innerWidth - 328) + 'px');
     expect(screen.getByText('"(empty)"')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Open source' }) as HTMLButtonElement).disabled).toBe(true);

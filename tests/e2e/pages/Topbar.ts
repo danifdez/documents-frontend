@@ -7,10 +7,9 @@ export class Topbar {
     this.header = page.locator('header.app-topbar');
   }
 
-  get projectsLink() { return this.header.getByRole('link', { name: 'Projects', exact: true }); }
+  get projectsLink() { return this.header.getByRole('link', { name: 'Home', exact: true }); }
   get calendarLink() { return this.header.getByRole('link', { name: 'Calendar', exact: true }); }
-  get knowledgeButton() { return this.header.getByRole('button', { name: 'Knowledge', exact: true }); }
-  get noteButton() { return this.header.getByRole('button', { name: 'Note', exact: true }); }
+  get noteButton() { return this.header.getByRole('button', { name: 'Notes', exact: true }); }
 
   async expectVisible() {
     await expect(this.header).toBeVisible();
@@ -18,13 +17,8 @@ export class Topbar {
     await expect(this.calendarLink).toBeVisible();
   }
 
-  async openKnowledge() {
-    await this.knowledgeButton.click();
-  }
-
-  async goToKnowledgeItem(label: string) {
-    await this.openKnowledge();
-    await this.header.getByRole('menuitem', { name: new RegExp(label) }).click();
+  async openSection(label: string) {
+    await this.header.getByRole('link', { name: new RegExp(label, 'i') }).click();
   }
 
   async openNotes() {

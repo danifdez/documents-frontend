@@ -7,18 +7,18 @@ const button = (name: string) => screen.getByRole('button', { name });
 
 describe('bibliographic fields by entry type', () => {
   it.each([
-    ['journalArticle', 'ISSN', 'Universidad'],
-    ['magazineArticle', 'Publicación', 'ISBN'],
-    ['newspaperArticle', 'Publicación', 'Título corto'],
+    ['journalArticle', 'ISSN', 'University'],
+    ['magazineArticle', 'Publication', 'ISBN'],
+    ['newspaperArticle', 'Publication', 'Short title'],
     ['book', 'ISBN', 'ISSN'],
-    ['bookSection', 'Título del libro', 'ISSN'],
-    ['thesis', 'Universidad', 'Publicación'],
-    ['report', 'Institución', 'Universidad'],
-    ['webpage', 'Fecha de acceso', 'Volumen'],
-    ['dataset', 'Editorial', 'ISBN'],
+    ['bookSection', 'Book title', 'ISSN'],
+    ['thesis', 'University', 'Publication'],
+    ['report', 'Institution', 'University'],
+    ['webpage', 'Accessed', 'Volume'],
+    ['dataset', 'Publisher', 'ISBN'],
   ])('renders the expected fields for %s', async (type, shown, hidden) => {
     render(BibliographyEntryForm);
-    await fireEvent.update(screen.getByLabelText('Tipo de elemento'), type);
+    await fireEvent.update(screen.getByLabelText('Item type'), type);
     expect(screen.getByLabelText(shown)).toBeTruthy();
     expect(screen.queryByLabelText(hidden)).toBeNull();
   });
@@ -46,7 +46,7 @@ describe('bibliographic fields by entry type', () => {
       ],
     }));
     await view.rerender({ entry: null, projectId: null });
-    expect((screen.getByLabelText('Tipo de elemento') as HTMLSelectElement).value).toBe('journalArticle');
+    expect((screen.getByLabelText('Item type') as HTMLSelectElement).value).toBe('journalArticle');
     expect(screen.queryByRole('textbox', { name: 'Last name' })).toBeNull();
     await fireEvent.click(button('Cancel'));
     expect(cancel).toHaveBeenCalledTimes(1);

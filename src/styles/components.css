@@ -2,24 +2,24 @@
 
 /* Buttons */
 .btn-primary {
-  @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-accent hover:bg-accent-dark text-white text-sm font-medium rounded-lg transition-colors duration-150 shadow-sm cursor-pointer;
+  @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-[var(--primary-action)] hover:brightness-90 text-white text-sm font-medium rounded-md transition-colors duration-150 shadow-sm cursor-pointer;
 }
 
 .btn-secondary {
-  @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-surface-elevated hover:bg-surface-hover text-text-primary text-sm font-medium rounded-lg border border-border transition-colors duration-150 cursor-pointer;
+  @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-surface-elevated hover:bg-surface-hover text-text-primary text-sm font-medium rounded-md border border-border transition-colors duration-150 cursor-pointer;
 }
 
 .btn-danger {
-  @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-red-500 hover:bg-red-600 text-white text-sm font-medium rounded-lg transition-colors duration-150 cursor-pointer;
+  @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-red-500 hover:bg-red-600 text-white text-sm font-medium rounded-md transition-colors duration-150 cursor-pointer;
 }
 
 .btn-ghost {
-  @apply inline-flex items-center gap-1.5 px-3 py-2 text-text-secondary hover:bg-surface-hover hover:text-text-primary rounded-lg transition-colors cursor-pointer;
+  @apply inline-flex items-center gap-1.5 px-3 py-2 text-text-secondary hover:bg-surface-hover hover:text-text-primary rounded-md transition-colors cursor-pointer;
 }
 
 /* Form fields */
 .input-field {
-  @apply w-full px-3 py-2 rounded-lg border border-border bg-surface-elevated text-text-primary text-sm placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent/15 focus:border-accent transition-colors;
+  @apply w-full px-3 py-2 rounded-md border border-border bg-surface-elevated text-text-primary text-sm placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent/15 focus:border-accent transition-colors;
 }
 
 .input-label {
@@ -28,7 +28,7 @@
 
 /* Navigation */
 .nav-link {
-  @apply flex items-center px-3 py-2.5 text-text-secondary rounded-lg transition-colors duration-150 hover:bg-surface-hover hover:text-text-primary cursor-pointer w-full;
+  @apply flex items-center px-3 py-2.5 text-text-secondary rounded-md transition-colors duration-150 hover:bg-surface-hover hover:text-text-primary cursor-pointer w-full;
 }
 
 .nav-link-active {
@@ -76,7 +76,7 @@
 
 /* List rows inside a card-flush body: generous hit target for long sessions */
 .list-row {
-  @apply flex items-center gap-3 mx-1.5 px-3 py-2.5 rounded-lg hover:bg-surface-hover transition-colors duration-150;
+  @apply flex items-center gap-3 mx-1.5 px-3 py-2.5 rounded-md hover:bg-surface-hover transition-colors duration-150;
 }
 
 .row-time {
@@ -133,7 +133,7 @@
 }
 
 .workspace-filter {
-  @apply min-w-36 rounded-lg border border-border bg-surface px-2.5 py-2 text-xs text-text-primary outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/15;
+  @apply min-w-36 rounded-md border border-border bg-surface px-2.5 py-2 text-xs text-text-primary outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/15;
 }
 
 /* Resizable ProseMirror tables.
@@ -173,4 +173,54 @@
   z-index: 2;
   background: color-mix(in srgb, var(--color-accent) 20%, transparent);
   pointer-events: none;
+}
+
+.list-tools {display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:24px 0 14px;}
+.index-row {display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1.8fr) 100px; gap:12px; min-height:40px; align-items:center; padding:0 6px; border-bottom:1px solid var(--color-border-light);color:inherit;text-decoration:none}
+.index-row>* {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left;}
+.index-row:not(.index-heading):hover {background:var(--color-surface-hover)}
+.index-heading {font-size:13px;color:var(--color-text-secondary);border-color:var(--color-border)}
+.index-heading button {cursor:pointer}
+.summary {padding:0 22px; border-left:1px solid var(--color-border); min-width:0;}
+.summary>section {border-bottom:1px solid var(--color-border);padding:16px 0}
+.summary .card-flush {border:none;border-radius:0;background:transparent}
+.summary .card-header {padding:0 0 12px;}
+.summary .card-title {font-size:16px;text-transform:none;letter-spacing:normal;}
+.summary .list-row {margin:0;padding:8px 0}
+.overview-grid {display:grid; grid-template-columns:minmax(0,1fr) clamp(320px,22vw,400px); gap:24px}
+.overview-grid.folded {grid-template-columns:minmax(0,1fr)}
+@media(max-width:1100px){ .overview-grid {grid-template-columns:minmax(0,1fr)} .summary {border:0;padding:0} }
+
+.content-pane {container-type:inline-size}
+.content-pane .pane-inspector {background:var(--color-surface-elevated);border-left:1px solid var(--color-border);padding:8px;}
+@container(max-width:980px) {
+  .content-pane .pane-inspector {position:absolute;inset:0 0 0 auto;z-index:25;width:min(340px,100%);box-shadow:-10px 0 30px #0001}
+  .content-pane .doc-layout { flex-direction:column; gap:0; }
+  .content-pane .doc-layout > .pane-inspector {
+    position:static;
+    width:100%;
+    height:clamp(145px, 32%, 265px);
+    border-left:none;
+    border-top:1px solid var(--color-border);
+    box-shadow:none;
+  }
+  .content-pane .doc-layout .editor-content { min-height:0; padding: 10px; }
+  .content-pane .doc-layout .editor-content textarea[aria-label="Document name"] {font-size:20px;}
+  .content-pane .resource-layout {grid-template-columns: minmax(0,1fr);}
+  .content-pane .resource-layout>:first-child {grid-column:1}
+}
+.content-pane .editor-content {font-size:16px;line-height:1.5}
+.content-pane .editor-tools > button {color:var(--color-text-secondary)}
+.content-pane .editor-tools > button:focus-visible {outline:2px solid var(--color-accent-dark)}
+.content-pane .editor-tools .extra-tools > div.relative > .absolute {max-width: min(290px,80cqw);}
+.content-pane .editor-container {min-height:0;}
+.summary section .card-title {font-size:15px;}
+.summary .card-flush {box-shadow:none}
+
+/* Accent text and filled controls require different contrast in dark mode. */
+html.dark .bg-accent.text-white {
+  background-color: var(--primary-action);
+}
+html.dark button.bg-accent.text-white:hover:not(:disabled) {
+  filter: brightness(1.1);
 }

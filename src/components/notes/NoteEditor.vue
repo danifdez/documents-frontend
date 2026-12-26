@@ -64,7 +64,6 @@
 import { watch, onBeforeUnmount } from 'vue';
 import { useEditor, EditorContent } from '@tiptap/vue-3';
 import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
 import Placeholder from '@tiptap/extension-placeholder';
 import VoiceCaptureButton from '../voice/VoiceCaptureButton.vue';
 
@@ -81,7 +80,6 @@ const editor = useEditor({
     content: props.modelValue || '',
     extensions: [
         StarterKit,
-        Underline,
         Placeholder.configure({
             placeholder: 'Start writing...',
         }),
@@ -114,7 +112,7 @@ function onDictationState(state: string) {
     }
 }
 
-function onDictation(text: string, _isFinal: boolean) {
+function onDictation(text: string, isFinal: boolean) {
     const ed = editor.value;
     if (!ed || anchor === null) return;
     const from = anchor;
@@ -123,11 +121,12 @@ function onDictation(text: string, _isFinal: boolean) {
         anchor = null;
         return;
     }
-    ed.chain()
-        .focus()
-        .setTextSelection({ from, to })
-        .insertContent(text)
-        .run();
+    // Keep the push-to-talk control focused while partial results arrive.
+    const chain = ed.chain().setTextSelection({ from, to });
+    if (text) chain.insertContent({ type: 'text', text });
+    else chain.deleteSelection();
+    if (isFinal) chain.focus();
+    chain.run();
     lastLen = text.length;
 }
 

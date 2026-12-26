@@ -296,6 +296,15 @@ const search = (text: string) => {
 
     return matches.value.length;
 }
+function focusCell(table:number,row:number,column:number){
+    const root=extractedContent.value;
+    if(!root)return;
+    const target=root.querySelectorAll('table')[table-1]?.rows[row]?.cells[column-1];
+    if(!target)return;
+    root.querySelectorAll('[data-source-focus]').forEach(el=>el.removeAttribute('data-source-focus'));
+    target.setAttribute('data-source-focus','');
+    target.scrollIntoView({block:'center',inline:'nearest'});
+}
 const focusEvidence = (quote: string) => {
     const root = extractedContent.value;
     if (!root) return false;
@@ -610,7 +619,7 @@ const loadExistingMarks = async () => {
             const marks = await loadMarks(resourceId as string, 'resource');
 
             marks.forEach(mark => {
-                if (mark.content && mark.id) {
+                if (mark.content && mark.id && !mark.sourcePage) {
                     const existingMark = extractedContent.value?.querySelector(`[data-mark-id="${mark.id}"]`);
                     if (!existingMark) {
                         wrapTextWithMark(mark.content, mark.id, mark.type || 'highlight');
@@ -630,7 +639,7 @@ const loadExistingComments = async () => {
 
         const list = await loadComments(String(resourceId), 'resource');
         (list || []).forEach((comment) => {
-            if (!comment.id || !comment.quote) return;
+            if (!comment.id || !comment.quote || comment.sourcePage || comment.sourceTime!=null) return;
             const existing = extractedContent.value?.querySelector(`[data-comment-id="${comment.id}"]`);
             if (!existing) {
                 wrapTextWithComment(comment.quote, comment.id);
@@ -927,6 +936,7 @@ defineExpose({
     scrollToHeading,
     toc,
     focusEvidence,
+    focusCell,
     clearHighlights,
     highlightEntity,
     clearEntityHighlights,
@@ -1137,4 +1147,8 @@ defineExpose({
     transition: background-color 0.3s ease;
     background-color: rgba(99, 102, 241, 0.12);
 }
+</style>
+
+<style scoped>
+:deep([data-source-focus]) { outline:2px solid var(--color-accent); outline-offset:-2px; background:var(--color-accent-subtle); }
 </style>

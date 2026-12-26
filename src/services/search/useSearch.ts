@@ -9,6 +9,7 @@ export interface SearchResult {
     name: string;
     collection: string;
     score: number;
+    projectId?: number;
     highlightedName?: string;
     highlightedTitle?: string;
     highlightedContent?: string;

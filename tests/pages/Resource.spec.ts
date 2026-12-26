@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -22,6 +23,11 @@ const resource: Resource = {
   keyPoints: ['New archive', 'Annual audit'], keywords: ['holdings'],
 };
 const button = (name: string) => screen.getByRole('button', { name });
+
+async function choosePanel(name: string) {
+  await fireEvent.click(button('Choose resource panel'));
+  await fireEvent.click(await screen.findByRole('menuitem', { name }));
+}
 
 async function openResource(overrides: Partial<Resource> = {}, responses: Record<string, unknown> = {}) {
   const state = { ...resource, ...overrides };
@@ -168,7 +174,7 @@ describe('resource details', () => {
       return getDetails(path);
     });
     api.delete.mockResolvedValue({ data: {} });
-    await fireEvent.click(button('Dates'));
+    await choosePanel('Dates');
     expect(await screen.findByText('2024-04-03 → 2024-04-05')).toBeTruthy();
     expect(screen.getByText('1 resolved · 1 pending')).toBeTruthy();
     expect((button('Set authoring date') as HTMLButtonElement).disabled).toBe(true);
@@ -333,7 +339,7 @@ describe('resource split view', () => {
       if (path === '/resources/62/content') return { data: { content: '<p>Inspect the boxes</p>' } };
       return originalGet(path, ...args);
     });
-    return container.querySelector('.grid.grid-cols-1.gap-4')!;
+    return container.querySelector('.resource-layout')!;
   }
 
   it('marks the drop target, loads a resource alongside the current one, and closes the pane', async () => {
@@ -380,6 +386,7 @@ describe('resource split view', () => {
     expect(api.patch).toHaveBeenCalledExactlyOnceWith('/docs/53', { name: 'Updated review note' });
     expect(panel.getAllByText('Saved').length).toBeGreaterThan(0);
     await fireEvent.click(button('Close document editor'));
+    await flushPromises();
     expect(screen.queryByRole('textbox', { name: 'Document name' })).toBeNull();
   });
 
@@ -424,6 +431,26 @@ describe('resource split view', () => {
 });
 
 describe('reviewing resources and opening a workspace', () => {
+  it('saves a corrected extraction before confirming and keeps it editable if saving fails', async () => {
+    const { state } = await openResource({ status: 'extracted', summary: null });
+    const text = await screen.findByText('Extracted inventory');
+    text.firstChild!.textContent = 'Corrected inventory';
+    await flushPromises();
+    api.patch.mockRejectedValueOnce(new Error('Unavailable'));
+    await fireEvent.click(button('Confirm Extraction'));
+    await waitFor(() => expect(notification.error).toHaveBeenCalledWith('Failed to save content'));
+    expect(api.post).not.toHaveBeenCalled();
+    expect(screen.getByText('Corrected inventory')).toBeTruthy();
+    api.post.mockImplementationOnce(async () => {
+      state.status = 'ready';
+      return { data: {} };
+    });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Confirm Extraction' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/resources/17/confirm'));
+    expect(api.patch).toHaveBeenCalledTimes(2);
+    expect(api.patch.mock.calls[1][1].content).toContain('Corrected inventory');
+  });
+
   it('reviews the original HTML alongside the extraction, retries a rejected confirmation, and reloads the accepted state', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { state } = await openResource({ status: 'extracted', summary: null });
@@ -461,7 +488,7 @@ describe('reviewing resources and opening a workspace', () => {
   });
 
   it.each([
-    ['application/pdf', 'report.pdf', true, '/resources/17/view#toolbar=0&navpanes=0&scrollbar=0&sidebar=0'],
+    ['application/pdf', 'report.pdf', true, '/resources/17/view#toolbar=1&navpanes=0'],
     ['image/png', 'drawing.png', false, '/resources/17/view'],
   ] as const)('renders the original %s when no extract is available', async (mimeType, originalName, isPdf, suffix) => {
     await openResource({ mimeType, originalName, content: '', summary: null, translatedContent: null });
@@ -503,6 +530,7 @@ describe('reviewing resources and opening a workspace', () => {
     expect(await screen.findByText('Cataloguing notes')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Workspace' })).toBeNull();
     await fireEvent.click(button('Close document editor'));
+    await flushPromises();
     expect(screen.queryByText('Cataloguing notes')).toBeNull();
     expect(button('Workspace')).toBeTruthy();
   });
@@ -528,7 +556,7 @@ describe('resource dates and their timeline', () => {
       }
       return originalGet(path, ...args);
     });
-    await fireEvent.click(button('Dates'));
+    await choosePanel('Dates');
     expect(await screen.findByText('1 resolved · 1 pending')).toBeTruthy();
     vi.useFakeTimers();
     await fireEvent.update(screen.getByLabelText('Anchor date'), '1926-04-12');
@@ -550,7 +578,7 @@ describe('resource dates and their timeline', () => {
       if (path === '/timelines/75') return { data: timeline };
       return originalGet(path, ...args);
     });
-    await fireEvent.click(button('Dates'));
+    await choosePanel('Dates');
     await screen.findByText('1 resolved · 1 pending');
     await fireEvent.click(button('Timeline'));
     expect(screen.queryByText('“the following day”')).toBeNull();
@@ -576,7 +604,7 @@ describe('reading resource annotations', () => {
       { entity_id: 61, entity_name: 'The Archive', entity_type: 'ORG' },
     ] });
     await fireEvent.click(button('Content'));
-    await fireEvent.click(button('Entities'));
+    await choosePanel('Entities');
     const row = screen.getByTitle('Click to highlight Museo Central in the document');
     await fireEvent.click(row);
     const highlights = () => [...container.querySelectorAll('mark.entity-highlight')].map((mark) => mark.textContent);
@@ -599,7 +627,7 @@ describe('reading resource annotations', () => {
       content: '<p>This <span data-comment-id="62">accusation</span> was corrected.</p>',
     }, { '/comments/resource/17': [{ id: '62', quote: 'accusation', content: 'Review this wording', createdAt: '2026-01-01' }] });
     await fireEvent.click(button('Content'));
-    await fireEvent.click(button('Comments'));
+    await choosePanel('Comments');
     const annotation = await screen.findByText('Review this wording');
     const passage = container.querySelector<HTMLElement>('[data-comment-id="62"]')!;
     await fireEvent.click(annotation);

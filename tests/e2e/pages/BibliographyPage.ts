@@ -3,9 +3,9 @@ import { BasePage } from './BasePage';
 
 export class BibliographyPage extends BasePage {
   get heading() { return this.page.locator('h1:has-text("Bibliography")'); }
-  get addButton() { return this.page.locator('button:has-text("Añadir")'); }
+  get addButton() { return this.page.locator('button:has-text("Add")'); }
   get searchInput() { return this.page.getByPlaceholder('Buscar...'); }
-  get emptyState() { return this.page.getByText('No hay entradas bibliográficas.'); }
+  get emptyState() { return this.page.getByText('No bibliography entries yet.'); }
 
   async goto() {
     await this.navigateTo('/bibliography');

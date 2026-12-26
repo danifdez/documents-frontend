@@ -33,6 +33,8 @@ async function openModal() {
   const view = render(AssistantModal, { props: { modelValue: false }, global: { plugins: [createPinia()] } });
   await view.rerender({ modelValue: true });
   await screen.findByPlaceholderText(/Message Research assistant/);
+  expect(view.baseElement.querySelector('.assistant-modal-overlay.docked')).toBeTruthy();
+  await fireEvent.click(button('Expand assistant'));
   return view;
 }
 

@@ -1,5 +1,5 @@
 <template>
-    <div ref="scrollContainer" class="flex-1 min-h-0 overflow-y-auto px-6 py-4 flex flex-col gap-3">
+    <div ref="scrollContainer" class="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-4">
         <div v-if="!store.activeAgent" class="text-text-muted text-sm text-center py-12">
             Select an agent to start.
         </div>
@@ -20,7 +20,7 @@
                     {{ store.activeLoadingOlder ? 'Loading…' : 'Load earlier messages' }}
                 </button>
             </div>
-            <template v-for="msg in store.activeMessages" :key="msg.id">
+            <template v-for="(msg, index) in store.activeMessages" :key="msg.id">
                 <!-- Inline event card (tool executed, …) -->
                 <div v-if="msg.role === 'event'" class="flex justify-center">
                     <div class="event-card">
@@ -38,10 +38,15 @@
                 <div v-else class="flex"
                     :class="msg.role === 'user' ? 'justify-end' : 'justify-start'">
                     <div :class="bubbleClass(msg.role)">
-                        <div v-if="msg.error"
-                            class="text-xs text-red-600 dark:text-red-400 mb-1 italic">⚠ {{ msg.error }}</div>
-                        <MarkdownContent v-if="msg.role === 'assistant'" :text="msg.content" />
-                        <div v-else class="whitespace-pre-wrap break-words text-sm leading-relaxed">{{ msg.content }}</div>
+                        <ChatReply v-if="msg.role === 'assistant'" :content="msg.content" :error="msg.error"
+                            :event="msg.event" :conversation="'agent-' + store.activeId"
+                            :latest="index === store.activeMessages.length - 1 && !store.isActivePending"
+                            :retry="(msg.error || msg.event?.kind === 'source_unavailable') && index === store.activeMessages.length - 1 && !store.isActivePending
+                              ? store.activeMessages.slice(0, index).reverse().find(item => item.role === 'user')?.content : undefined" />
+                        <template v-else>
+                            <p v-if="msg.error" class="text-xs text-red-600 dark:text-red-400">{{ msg.error }}</p>
+                            <ChatUserMessage :content="msg.content" />
+                        </template>
                     </div>
                 </div>
             </template>
@@ -53,40 +58,28 @@
                 :resolving="resolvingConfirmations.has(confirmation.confirmationId)"
                 @decide="(decision) => decideConfirmation(confirmation.confirmationId, decision)" />
 
-            <div v-if="store.isActivePending" class="flex justify-start">
-                <div :class="bubbleClass('assistant')">
-                    <div class="flex items-center gap-1.5 text-text-muted text-sm">
-                        <span class="typing-dot"></span>
-                        <span class="typing-dot" style="animation-delay: 0.15s"></span>
-                        <span class="typing-dot" style="animation-delay: 0.3s"></span>
-                        <span class="ml-1 text-xs">{{ progressLabel }}</span>
-                        <button
-                            class="ml-2 text-xs text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
-                            :disabled="cancelling"
-                            @click="cancelExecution">
-                            {{ cancelling ? 'Stopping…' : 'Stop' }}
-                        </button>
-                    </div>
-                </div>
-            </div>
+            <p v-if="store.activeOutcome" role="status" class="text-xs text-text-muted">{{ store.activeOutcome }}</p>
+            <ChatProgress v-if="store.isActivePending" :key="store.activeId ?? undefined"
+                :progress="store.activeExecutionProgress" :stopping="cancelling || store.isActiveStopping"
+                @stop="cancelExecution" />
         </template>
     </div>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage, getResponseError } from '../../utils/errorDetails';
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import { useAgentStore } from '../../store/agentStore';
 import type { AgentMessage } from '../../types/Agent';
-import MarkdownContent from '../assistant/MarkdownContent.vue';
+import ChatReply from '../assistant/ChatReply.vue';
+import ChatUserMessage from '../assistant/ChatUserMessage.vue';
+import ChatProgress from '../assistant/ChatProgress.vue';
 import ExecutionConfirmationCard from '../assistant/ExecutionConfirmationCard.vue';
 import { useChatView } from '../../composables/useChatView';
-import { executionProgressLabel } from '../../services/executions/useExecutionProgress';
 
 const store = useAgentStore();
 const resolvingConfirmations = ref(new Set<string>());
 const cancelling = ref(false);
-const progressLabel = computed(() => executionProgressLabel(store.activeExecutionProgress));
 
 async function cancelExecution(): Promise<void> {
     cancelling.value = true;
@@ -142,20 +135,6 @@ const {
 .load-older-btn:disabled {
     opacity: 0.6;
     cursor: wait;
-}
-
-.typing-dot {
-    width: 6px;
-    height: 6px;
-    background: currentColor;
-    border-radius: 9999px;
-    display: inline-block;
-    opacity: 0.5;
-}
-
-@keyframes typing-bounce {
-    0%, 80%, 100% { transform: translateY(0); opacity: 0.3; }
-    40% { transform: translateY(-3px); opacity: 1; }
 }
 
 .streaming-bubble {
@@ -257,10 +236,6 @@ const {
     font-size: 0.6875rem;
 }
 @media (prefers-reduced-motion: no-preference) {
-    .typing-dot {
-        animation: typing-bounce 1s infinite ease-in-out;
-    }
-
     .stream-caret {
         animation: stream-caret-blink 1s steps(2) infinite;
     }

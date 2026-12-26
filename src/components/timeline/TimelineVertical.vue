@@ -9,13 +9,13 @@
         :class="focusedEpochId === epoch.id
           ? 'border-text-primary text-text-primary shadow-sm'
           : 'border-transparent text-text-secondary hover:border-border'"
-        :style="{ backgroundColor: epoch.color }"
+        :style="{ backgroundColor: `rgb(from ${epoch.color} r g b / 0.18)` }"
       >
         <button type="button" class="cursor-pointer" @click="toggleEpochFocus(epoch.id)">{{ epoch.name }}</button>
-        <button class="hidden group-hover:block p-0 text-text-muted hover:text-accent transition-colors" title="Edit" @click.stop="emit('edit-epoch', epoch)">
+        <button class="invisible group-hover:visible group-focus-within:visible p-0 text-text-muted hover:text-accent transition-colors" title="Edit" @click.stop="emit('edit-epoch', epoch)">
           <svg aria-hidden="true" class="h-2.5 w-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
         </button>
-        <button class="hidden group-hover:block p-0 text-text-muted hover:text-red-400 transition-colors" title="Delete" @click.stop="emit('delete-epoch', epoch)">
+        <button class="invisible group-hover:visible group-focus-within:visible p-0 text-text-muted hover:text-red-400 transition-colors" title="Delete" @click.stop="emit('delete-epoch', epoch)">
           <svg aria-hidden="true" class="h-2.5 w-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
         </button>
       </div>
@@ -66,7 +66,7 @@
             :style="{
               top: dateToY(epoch.startDate) + 'px',
               height: Math.max(8, dateToY(epoch.endDate) - dateToY(epoch.startDate)) + 'px',
-              backgroundColor: epoch.color,
+              backgroundColor: `rgb(from ${epoch.color} r g b / 0.09)`,
               display: focusedEpochId && focusedEpochId !== epoch.id ? 'none' : undefined,
             }"
             @click="$emit('edit-epoch', epoch)"
@@ -78,8 +78,9 @@
         </template>
 
         <!-- Axis break indicators -->
-        <template v-if="axisBreaks">
-          <div
+        <button v-if="axisBreaks && expanded" type="button" class="absolute top-1 left-1 z-30 rounded bg-surface px-2 py-1 text-xs text-accent" @click="expanded = false">Collapse axis breaks</button>
+          <template v-if="axisBreaks">
+          <button type="button" aria-label="Expand axis breaks" title="Expand axis breaks" @click="expanded = true"
             v-for="(brk, i) in breakPositions"
             :key="'break-' + i"
             class="absolute left-1/2 -translate-x-1/2 z-30 flex items-center justify-center"
@@ -89,21 +90,21 @@
               <path d="M0 3 L8 7 L0 11 L8 15" fill="none" stroke="var(--color-text-muted)" stroke-width="1.5" stroke-linecap="round" />
               <path d="M16 3 L24 7 L16 11 L24 15" fill="none" stroke="var(--color-text-muted)" stroke-width="1.5" stroke-linecap="round" />
             </svg>
-          </div>
+          </button>
         </template>
 
         <!-- Marker dots (always visible on the axis) -->
-        <template v-for="event in visibleEvents" :key="'dot-' + event.id">
+        <template v-for="{current: event, next, count, label} in markers" :key="'dot-' + event.date">
           <button type="button"
-            :data-event-id="event.id" :aria-label="`Edit event: ${event.title}`"
+            :data-event-id="event.id" :aria-label="label" :title="label"
             class="text-left absolute left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full border-2 shadow-sm z-20 cursor-pointer ring-1 hover:ring-accent/60 transition-all"
             :class="highlightedEventId === event.id ? 'ring-accent ring-2 border-accent scale-150' : 'ring-border border-white'"
             :style="{
               top: (dateToY(event.date) - 5) + 'px',
               backgroundColor: event.color,
             }"
-            @click="$emit('edit-event', event)"
-          ></button>
+            @click="$emit('edit-event', next)"
+          ><span v-if="count > 1" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent text-white font-medium text-center text-[10px] leading-5 min-w-5 px-1">{{ count }}</span></button>
         </template>
 
         <!-- CARDS MODE with lane assignment -->
@@ -189,6 +190,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import type { TimelineEvent, TimelineEpoch } from '../../types/timeline';
+import { timelineMarkers } from './timelineMarkers';
+import { useAxisBreaks } from './useAxisBreaks';
 import TimelineEventCard from './TimelineEventCard.vue';
 
 const props = defineProps<{
@@ -217,7 +220,7 @@ watch(() => props.highlightedEventId, (id) => {
   if (!id || !scrollContainerRef.value) return;
   const el = scrollContainerRef.value.querySelector(`[data-event-id="${id}"]`);
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-});
+}, { flush: 'post' });
 
 watch(scrollContainerRef, (el) => {
   resizeObserver?.disconnect();
@@ -236,6 +239,7 @@ const toggleEpochFocus = (id: string) => {
   focusedEpochId.value = focusedEpochId.value === id ? null : id;
 };
 
+const markers = computed(() => timelineMarkers(visibleEvents.value, props.highlightedEventId));
 const visibleEvents = computed(() => {
   if (!focusedEpochId.value) return props.events;
   const epoch = props.epochs.find(e => e.id === focusedEpochId.value);
@@ -251,7 +255,6 @@ const LABEL_H = 22;
 const LABEL_GAP = 2;
 const PADDING_PX = 30;
 const MIN_PX_PER_SMALLEST_GAP = 10; // proportional scale: smallest time gap = at least this many px
-const BREAK_THRESHOLD = 0.4;
 const MS_PER_DAY = 86400000;
 
 const toMs = (d: string) => new Date(d + 'T00:00:00').getTime();
@@ -286,27 +289,9 @@ const minAdjacentGapMs = computed(() => {
   return min === Infinity ? 0 : min;
 });
 
-const gaps = computed(() => {
-  if (!props.axisBreaks || props.events.length < 2) return [];
-  const { rangeMs } = timelineDateRange.value;
-  if (rangeMs === 0) return [];
-  const result: { startMs: number; endMs: number; gapMs: number }[] = [];
-  for (let i = 1; i < props.events.length; i++) {
-    const startMs = toMs(props.events[i - 1].date);
-    const endMs = toMs(props.events[i].date);
-    const gapMs = endMs - startMs;
-    if (gapMs / rangeMs > BREAK_THRESHOLD) result.push({ startMs, endMs, gapMs });
-  }
-  return result;
-});
-
-const compressedRangeMs = computed(() => {
-  const { rangeMs } = timelineDateRange.value;
-  if (!props.axisBreaks || gaps.value.length === 0) return rangeMs;
-  let removed = 0;
-  for (const g of gaps.value) removed += g.gapMs * 0.9;
-  return rangeMs - removed;
-});
+const { gaps, compressedRangeMs, expanded } = useAxisBreaks(
+  visibleEvents, timelineDateRange, () => props.axisBreaks, toMs,
+);
 
 // Total height: proportional so smallest adjacent gap = MIN_PX_PER_SMALLEST_GAP
 const totalHeight = computed(() => {
@@ -332,10 +317,10 @@ const adjustForAxisBreaks = (dateMs: number, baseOffsetMs: number): number => {
   return adjustedMs;
 };
 
-const dateToY = (dateStr: string): number => {
+const dateToY = (dateStr: string | number): number => {
   const { minMs, rangeMs } = timelineDateRange.value;
-  if (!dateStr || rangeMs === 0) return PADDING_PX;
-  const dateMs = toMs(dateStr);
+  if (dateStr === '' || rangeMs === 0) return PADDING_PX;
+  const dateMs = typeof dateStr === 'number' ? dateStr : toMs(dateStr);
   const effectiveRange = (props.axisBreaks && compressedRangeMs.value > 0) ? compressedRangeMs.value : rangeMs;
   const adjustedMs = adjustForAxisBreaks(dateMs, dateMs - minMs);
 
@@ -389,8 +374,7 @@ const labelLayout = computed(() => assignLanes(visibleEvents.value, LABEL_H, LAB
 
 const breakPositions = computed(() => {
   return gaps.value.map((g) => {
-    const midMs = g.startMs + g.gapMs * 0.05;
-    return { py: dateToY(new Date(midMs).toISOString().slice(0, 10)) };
+    return { py: (dateToY(g.startMs) + dateToY(g.endMs)) / 2 };
   });
 });
 
@@ -423,7 +407,7 @@ const timeTicks = computed(() => {
 });
 
 const formatDateShort = (dateStr: string): string => {
-  if (!dateStr) return '';
+  if (dateStr === '') return '';
   return new Date(dateStr + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 </script>

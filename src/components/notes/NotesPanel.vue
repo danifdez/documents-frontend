@@ -1,8 +1,8 @@
 <template>
   <Teleport to="body">
     <Transition name="notes-panel" appear>
-      <div v-if="modelValue" class="notes-overlay" @click.self="closePanel" @keydown.esc.stop="closePanel">
-        <div class="notes-container">
+      <div v-if="modelValue" class="notes-overlay tool-overlay" @click.self="closePanel" @keydown.esc.stop="closePanel">
+        <div class="notes-container tool-surface">
           <!-- Header -->
           <div class="notes-header">
             <div class="flex items-center gap-3 flex-1 min-w-0">
@@ -116,7 +116,8 @@
                     </option>
                   </select>
 
-                  <span v-if="saving" class="text-[10px] text-text-muted shrink-0">Saving...</span>
+                  <button v-if="contentError" class="btn-secondary" @click="flushContent">Retry save</button>
+                  <span v-else-if="saving" class="text-[10px] text-text-muted shrink-0">Saving...</span>
                   <span v-else-if="lastSaved" class="text-[10px] text-emerald-500 shrink-0">Saved</span>
 
                   <button @click="confirmDeleteNote"
@@ -227,6 +228,12 @@ watch(() => props.modelValue, async (visible) => {
       await openWithNote(props.initialNoteId);
     }
   } else {
+    if (!await flushContent()) {
+      // A toolbar switch must keep an unsaved note in reach.
+      emit('update:modelValue', true);
+      return;
+    }
+    if (props.modelValue) return;
     // Clean up on close
     selectedNote.value = null;
     editTitle.value = '';
@@ -244,43 +251,50 @@ watch(() => props.quickCreate, async (val, oldVal) => {
   }
 });
 
-// Auto-save content
-watch(editContent, (val) => {
+// Save the outgoing note before replacing or dropping the editor.
+const contentError = ref(false);
+let writing: Promise<boolean> | null = null;
+watch(editContent, () => {
   if (!editorReady.value || !selectedNote.value) return;
+  lastSaved.value = false;
   if (saveTimeout) clearTimeout(saveTimeout);
-  saveTimeout = setTimeout(async () => {
-    if (!selectedNote.value) return;
-    saving.value = true;
-    try {
-      await updateNote(selectedNote.value.id, { content: val });
-      lastSaved.value = true;
-      selectedNote.value.updatedAt = new Date().toISOString();
-      emit('note:changed');
-    } finally {
-      saving.value = false;
-    }
-  }, 800);
+  saveTimeout = setTimeout(() => void flushContent(), 800);
 });
 
-onBeforeUnmount(() => {
+async function flushContent(): Promise<boolean> {
+  if (writing && !await writing) return false;
+  if (!saveTimeout && !contentError.value) return true;
   if (saveTimeout) clearTimeout(saveTimeout);
-});
+  saveTimeout = null;
+  const note = selectedNote.value;
+  const content = editContent.value;
+  if (!note) return true;
+  saving.value = true;
+  contentError.value = false;
+  writing = updateNote(note.id, { content }).then(() => {
+    note.content = content;
+    note.updatedAt = new Date().toISOString();
+    if (selectedNote.value === note) lastSaved.value = editContent.value === content;
+    emit('note:changed');
+    return true;
+  }).catch(() => {
+    contentError.value = selectedNote.value === note;
+    return false;
+  }).finally(() => {
+    saving.value = false;
+    writing = null;
+  });
+  return writing;
+}
+
+onBeforeUnmount(() => { void flushContent(); });
 
 async function selectNote(note: Pick<Note, 'id'>) {
-  // Unmount the outgoing editor and cancel its dictation before waiting on a save.
   editorReady.value = false;
-
-  // Save current note if pending
-  if (saveTimeout) {
-    clearTimeout(saveTimeout);
-    saveTimeout = null;
-    if (selectedNote.value && editContent.value !== null) {
-      try {
-        await updateNote(selectedNote.value.id, { content: editContent.value });
-      } catch { /* silent */ }
-    }
+  if (!await flushContent()) {
+    editorReady.value = true;
+    return;
   }
-
   try {
     const data = await loadNote(note.id);
     if (data) {
@@ -331,8 +345,10 @@ async function saveTitle() {
   if (!selectedNote.value) return;
   saving.value = true;
   try {
-    await updateNote(selectedNote.value.id, { title: editTitle.value });
-    selectedNote.value.title = editTitle.value;
+    const note = selectedNote.value;
+    const title = editTitle.value;
+    await updateNote(note.id, { title });
+    note.title = title;
     lastSaved.value = true;
     emit('note:changed');
   } finally {
@@ -347,9 +363,10 @@ async function saveProject() {
     const data: Partial<Note> & { projectId?: number | null } = editProjectId.value
       ? { projectId: editProjectId.value }
       : { projectId: null };
-    await updateNote(selectedNote.value.id, data);
-    const proj = projectsList.value.find(p => p.id === editProjectId.value);
-    selectedNote.value.project = proj ? { id: proj.id, name: proj.name } : null;
+    const note = selectedNote.value;
+    await updateNote(note.id, data);
+    const proj = projectsList.value.find(p => p.id === data.projectId);
+    note.project = proj ? { id: proj.id, name: proj.name } : null;
     lastSaved.value = true;
     emit('note:changed');
   } finally {
@@ -366,6 +383,9 @@ async function handleDeleteNote() {
   if (!selectedNote.value) return;
   try {
     await deleteNote(selectedNote.value.id);
+    if (saveTimeout) clearTimeout(saveTimeout);
+    saveTimeout = null;
+    contentError.value = false;
     selectedNote.value = null;
     editorReady.value = false;
     if (contextProject.value) {
@@ -379,7 +399,8 @@ async function handleDeleteNote() {
   }
 }
 
-function closePanel() {
+async function closePanel() {
+  if ((writing || saveTimeout || contentError.value) && !await flushContent()) return;
   emit('update:modelValue', false);
 }
 

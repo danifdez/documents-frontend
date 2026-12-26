@@ -1,8 +1,6 @@
 <template>
     <div class="h-full flex flex-col overflow-hidden px-6 py-5">
-        <PageHeader title="Datasets" subtitle="Build, import and maintain structured collections" class="shrink-0">
-            <template #actions>
-                <SearchBar v-model="searchTerm" placeholder="Search datasets..." class="w-56" />
+        <ListToolbar title="Datasets" heading="h1" :count="filteredDatasets.length" v-model="searchTerm" placeholder="Search datasets..." class="shrink-0 !mt-0">
                 <Button variant="secondary" size="small" @click="showImportModal = true">
                     <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round"
@@ -23,8 +21,15 @@
                     </svg>
                     New Dataset
                 </Button>
-            </template>
-        </PageHeader>
+        </ListToolbar>
+
+        <div v-for="job in imports" :key="job.id" role="status" class="flex items-center gap-2 text-sm mb-3">
+            <span class="truncate">{{ job.name }}</span>
+            <span class="text-text-secondary">{{ job.message }}</span>
+            <button v-if="job.retry" class="btn-secondary" @click="syncProvider(job.id, job.name, job.retry === 'queue')">
+                {{ job.retry === 'queue' ? 'Retry sync' : 'Check status' }}
+            </button>
+        </div>
 
         <!-- Loading -->
         <LoadingSpinner v-if="loading" size="lg" fullHeight />
@@ -51,8 +56,8 @@
                         <span v-if="dataset.description" class="text-xs text-text-muted truncate block mt-0.5">
                             {{ dataset.description }}
                         </span>
-                        <span v-if="dataset.project" class="text-[10px] text-accent mt-0.5 block">
-                            {{ dataset.project.name }}
+                        <span class="text-[11px] text-text-muted mt-0.5 block truncate">
+                            {{ dataset.project?.name || 'Unassigned' }}
                         </span>
                     </button>
                     <span class="text-sm text-text-secondary text-center">{{ dataset.schema.length }}</span>
@@ -88,21 +93,17 @@
         </div>
 
         <!-- Create Dataset Modal -->
-        <Teleport to="body">
-            <Transition name="modal">
-                <div v-if="showCreateModal"
-                    class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-                    <div
-                        class="bg-surface-elevated rounded-xl shadow-2xl shadow-black/10 border border-border max-w-lg w-full mx-4 overflow-hidden">
-                        <div class="px-6 py-4 border-b border-border-light">
-                            <h3 class="text-base font-semibold text-text-primary tracking-tight">New Dataset</h3>
+        <WorkspaceDialog v-if="showCreateModal" label="New dataset" :busy="creating"
+        @close="showCreateModal = false">
+        <div class="workflow-header px-6 py-4 border-b border-border-light">
+                            <h3 class="text-xl font-semibold text-text-primary tracking-tight">New Dataset</h3>
                         </div>
-                        <div class="px-6 py-5 space-y-4 max-h-[60vh] overflow-y-auto">
+                        <div class="workflow-fields px-6 py-5 space-y-4 max-h-[60vh] overflow-y-auto">
                             <div>
                                 <label :for="`${formId}-name`" class="block text-xs font-medium text-text-secondary mb-1.5">Name *</label>
                                 <input :id="`${formId}-name`" v-model="createForm.name" type="text"
                                     class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent"
-                                    placeholder="e.g. Casas, Coches..." />
+                                    placeholder="e.g. Shade readings" />
                             </div>
                             <div>
                                 <label :for="`${formId}-description`" class="block text-xs font-medium text-text-secondary mb-1.5">Description</label>
@@ -112,20 +113,17 @@
                             </div>
                             <div>
                                 <div class="block text-xs font-medium text-text-secondary mb-1.5">Fields *</div>
-                                <DatasetSchemaEditor v-model="createForm.schema" />
+                                <DatasetSchemaEditor compact v-model="createForm.schema" />
                             </div>
                         </div>
-                        <div class="px-6 py-4 border-t border-border-light flex justify-end gap-2.5">
+                        <div class="workflow-footer px-6 py-4 border-t border-border-light flex justify-end gap-2.5">
                             <Button @click="showCreateModal = false" variant="secondary">Cancel</Button>
                             <Button @click="handleCreate" variant="info"
                                 :disabled="!createForm.name.trim() || createForm.schema.length === 0 || creating">
                                 {{ creating ? 'Creating...' : 'Create' }}
                             </Button>
                         </div>
-                    </div>
-                </div>
-            </Transition>
-        </Teleport>
+    </WorkspaceDialog>
 
         <!-- Import from File Modal -->
         <CsvImportDatasetModal :is-open="showImportModal" @close="showImportModal = false" @imported="handleImported" />
@@ -143,14 +141,14 @@
 </template>
 
 <script setup lang="ts">
-import { useId, ref, computed, onMounted } from 'vue';
+import WorkspaceDialog from '../components/ui/WorkspaceDialog.vue';
+import { useId, ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDatasets, type Dataset, type DatasetField, type ImportFromFileResult } from '../services/datasets/useDatasets';
-import { useDataSources, type DataSourceProvider } from '../services/data-sources/useDataSources';
+import { useDataSources, type DataSource, type DataSourceProvider } from '../services/data-sources/useDataSources';
 import { useNotification } from '../composables/useNotification';
 import Button from '../components/ui/Button.vue';
-import PageHeader from '../components/ui/PageHeader.vue';
-import SearchBar from '../components/ui/SearchBar.vue';
+import ListToolbar from '../components/ui/ListToolbar.vue';
 import LoadingSpinner from '../components/ui/LoadingSpinner.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ConfirmModal from '../components/ui/ConfirmModal.vue';
@@ -162,7 +160,7 @@ const formId = useId();
 
 const router = useRouter();
 const { getAllDatasets, createDataset, deleteDataset } = useDatasets();
-const { getProviders } = useDataSources();
+const { getProviders, triggerSync, getDataSource } = useDataSources();
 const notification = useNotification();
 
 const datasets = ref<Dataset[]>([]);
@@ -185,22 +183,57 @@ const openProviderModal = async () => {
     showProviderModal.value = true;
 };
 
-const handleProviderCreated = async () => {
-    // DataSource sync auto-creates a Dataset; reload the list
-    try {
-        datasets.value = await getAllDatasets();
-        datasets.value.sort((a, b) => a.name.localeCompare(b.name));
-        notification.success('Dataset imported from provider');
-    } catch {
-        notification.error('Failed to reload datasets');
+interface ImportJob { id: number; name: string; message: string; retry?: 'queue' | 'check' }
+const imports = ref<ImportJob[]>([]);
+let disposed = false;
+onBeforeUnmount(() => { disposed = true; });
+const handleProviderCreated = (source: DataSource) => syncProvider(source.id, source.name, true);
+
+async function syncProvider(id: number, name: string, queue: boolean) {
+    const job = ref<ImportJob>({ id, name, message: 'Syncing…' });
+    imports.value = [...imports.value.filter(item => item.id !== id), job.value];
+    if (queue) {
+        try {
+            const result = await triggerSync(id);
+            if (!result?.executionId) throw new Error('Sync unavailable');
+        } catch {
+            job.value.message = 'Source saved. Sync could not be started.';
+            job.value.retry = 'queue';
+            return;
+        }
     }
-};
+    try {
+        for (let attempt = 0; !disposed && attempt < 20; attempt++) {
+            const source = await getDataSource(id);
+            if (disposed) return;
+            if (source.lastSyncStatus === 'success' && source.dataset) {
+                const list = await getAllDatasets();
+                if (disposed) return;
+                datasets.value = list.sort((a, b) => a.name.localeCompare(b.name));
+                imports.value = imports.value.filter(item => item.id !== id);
+                notification.success('Dataset imported from provider');
+                return;
+            }
+            if (source.lastSyncStatus === 'failed' && (!queue || attempt > 0)) {
+                job.value.message = source.lastSyncError || 'Sync failed.';
+                job.value.retry = 'queue';
+                return;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+        job.value.message = 'Waiting for sync.';
+    } catch {
+        job.value.message = 'Could not refresh sync status.';
+    }
+    job.value.retry = 'check';
+}
 
 const filteredDatasets = computed(() => {
     const q = searchTerm.value.trim().toLowerCase();
     if (!q) return datasets.value;
     return datasets.value.filter(d =>
         d.name.toLowerCase().includes(q) ||
+        (d.project?.name || 'Unassigned').toLowerCase().includes(q) ||
         (d.description || '').toLowerCase().includes(q)
     );
 });

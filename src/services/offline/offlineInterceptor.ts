@@ -42,7 +42,7 @@ const urlPatterns: Array<{ regex: RegExp; type: string; subfield?: string }> = [
 
 const listPatterns: Array<{ regex: RegExp; type: string; filterByParent?: { type: string; paramIndex: number } }> = [
   { regex: /^\/projects\/?$/, type: 'project' },
-  { regex: /^\/threads\/project\/(\d+)\/?$/, type: 'thread', filterByParent: { type: 'project', paramIndex: 1 } },
+  { regex: /^\/threads\/(?:by-)?project\/(\d+)\/?$/, type: 'thread', filterByParent: { type: 'project', paramIndex: 1 } },
   { regex: /^\/resources\/project\/(\d+)\/?$/, type: 'resource', filterByParent: { type: 'project', paramIndex: 1 } },
   { regex: /^\/docs\/project\/(\d+)\/?$/, type: 'doc', filterByParent: { type: 'project', paramIndex: 1 } },
   { regex: /^\/comments\/doc\/(\d+)\/?$/, type: 'comment' },
@@ -171,6 +171,13 @@ function offlineMutationFallback(config: OfflineRequestConfig, url: string, erro
   return offlineResponse({}, config, 'Service Unavailable (offline)');
 }
 
+// A provider request can enqueue a job or return a preview. Neither can be
+// reconstructed from cached entities, and a retry must reach the server.
+function requiresServer(config: OfflineRequestConfig): boolean {
+  return config.responseType === 'blob' || config.responseType === 'arraybuffer' ||
+    /^\/data-sources(?:[/?]|$)/.test(config.url ?? '');
+}
+
 async function recoverOfflineResponse(error: AxiosError) {
   const config: OfflineRequestConfig | undefined = error.config;
   if (!config) throw error;
@@ -184,6 +191,7 @@ async function recoverOfflineResponse(error: AxiosError) {
   if (error.response || error.code === 'ERR_CANCELED') throw error;
   setServerReachable(false);
 
+  if (requiresServer(config)) throw error;
   if (config.method === 'get') {
     const cached = await resolveFromCache(url);
     return offlineResponse(cached !== undefined ? cached : [], config, 'OK (offline fallback)');
@@ -198,7 +206,7 @@ export function registerOfflineInterceptors(apiClient: AxiosInstance) {
   apiClient.interceptors.request.use(
     async (config: OfflineRequestConfig) => {
       config.workspaceId = getActiveWorkspaceId();
-      if (serverReachable) return config;
+      if (serverReachable || requiresServer(config)) return config;
 
       if (config.method !== 'get') {
         // Mark for offline queueing in response interceptor

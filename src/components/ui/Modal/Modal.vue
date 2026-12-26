@@ -1,8 +1,17 @@
 <template>
-    <Teleport to="body">
-        <Transition name="modal" appear>
+    <WorkspaceDialog v-if="sidePanel && modelValue" :label="title || 'Dialog'" compact
+        @close="dismissFromBackdrop">
+        <header class="workflow-header modal-header">
+            <h3 class="modal-title">{{ title }}</h3>
+            <button type="button" aria-label="Close dialog" class="modal-close" @click="emit('update:modelValue', false)">×</button>
+        </header>
+        <div class="workflow-fields p-5"><slot /></div>
+        <footer class="workflow-footer modal-footer" v-if="$slots.footer"><slot name="footer" /></footer>
+    </WorkspaceDialog>
+    <Teleport v-else-if="!sidePanel" to="body">
+        <Transition name="modal" appear @after-leave="emit('closed')">
             <dialog v-if="modelValue" class="modal-overlay" :aria-label="title || 'Dialog'" v-bind="$attrs"
-                @vue:mounted="($event.el as HTMLDialogElement).showModal()"
+                @vue:mounted="openDialog($event.el as HTMLDialogElement)"
                 @click.self="dismissFromBackdrop"
                 @keydown.esc.stop.prevent="dismissFromBackdrop"
                 @cancel.prevent="dismissFromBackdrop">
@@ -29,7 +38,10 @@
 </template>
 
 <script setup lang="ts">
+import WorkspaceDialog from '../WorkspaceDialog.vue';
 const props = defineProps({
+    sidePanel: Boolean,
+    toolbarPanel: Boolean,
     modelValue: {
         type: Boolean,
         required: true
@@ -48,7 +60,12 @@ const props = defineProps({
     }
 });
 
-const emit = defineEmits(['update:modelValue']);
+const emit = defineEmits(['update:modelValue', 'closed']);
+
+function openDialog(dialog: HTMLDialogElement) {
+    if (props.toolbarPanel) dialog.show();
+    else dialog.showModal();
+}
 
 function dismissFromBackdrop() {
     if (props.closeOnBackdrop) emit('update:modelValue', false);
@@ -67,20 +84,50 @@ function dismissFromBackdrop() {
     padding: 0;
     border: 0;
     color: inherit;
-    background-color: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(4px);
+    background-color: rgb(15 23 48 / 24%);
+    backdrop-filter: none;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
+.modal-overlay.bottom-panel {
+    justify-content: flex-end;
+    align-items: flex-end;
+    background: rgb(15 23 48 / 5%);
+}
+.bottom-panel .modal-container {
+    width: calc(100% - var(--sidebar-width, 0px));
+    max-width: none;
+    max-height: 65dvh;
+    overflow: auto;
+    border-radius: 0;
+}
+.bottom-panel .modal-body { display:block; min-height:auto; }
+.bottom-panel form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.bottom-panel form > div:last-child { grid-column:1/-1; }
+.modal-overlay.import-panel {
+    justify-content: flex-start;
+    align-items: flex-end;
+    background: transparent;
+}
+.import-panel .modal-container {
+    width: min(100%, clamp(320px, 20vw, 380px));
+    max-height: calc(100dvh - 56px);
+    height: calc(100dvh - 56px);
+    border-right: 1px solid var(--color-border);
+    border-radius: 0;
+    box-shadow: 6px 0 20px rgb(15 23 48 / 8%);
+}
+.import-panel .modal-body { flex: 1; }
+.import-panel .modal-footer { margin-top:auto; }
 .modal-overlay::backdrop {
     background: transparent;
 }
 
 .modal-container {
     background-color: var(--color-surface-elevated);
-    border-radius: 1rem;
+    border-radius: 10px;
     box-shadow:
         0 0 0 1px rgba(0, 0, 0, 0.03),
         0 24px 48px -12px rgba(0, 0, 0, 0.15);

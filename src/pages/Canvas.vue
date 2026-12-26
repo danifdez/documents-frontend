@@ -2,12 +2,12 @@
   <div class="h-full flex flex-col overflow-hidden px-6 py-4">
     <!-- Top bar: breadcrumb + canvas name -->
     <div class="flex-shrink-0 pb-3">
-      <Breadcrumb :items="breadcrumbItems" />
+      <Breadcrumb v-if="!pane" :items="breadcrumbItems" />
       <div class="flex items-center gap-3 mt-1">
-        <input aria-label="Canvas name" id="canvasName" v-model="canvasData.name" type="text" required placeholder="Canvas name..."
-          class="flex-1 px-4 py-2 bg-transparent border-0 border-b border-border text-lg font-semibold text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-colors tracking-tight"
+        <input aria-label="Canvas name" :id="pane ? undefined : 'canvasName'" v-model="canvasData.name" type="text" required placeholder="Canvas name..."
+          class="flex-1 min-w-0 px-4 py-2 bg-transparent border-0 border-b border-border text-lg font-semibold text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-colors tracking-tight"
           @blur="handleNameChange" />
-        <Button v-if="!isNewCanvas" variant="danger" size="small" @click="removeCanvasConfirm">
+        <Button v-if="!isNewCanvas" variant="secondary" size="small" @click="removeCanvasConfirm">
           <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round"
               d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -25,9 +25,9 @@
           @select-tool="onSelectTool" @clear-tool="pendingTool = null"
           @pick-doc="openDocPicker" @pick-resource="openResourcePicker"
           @pick-image="openImageModal" @pick-infographic="openInfographicModal"
-          @export="handleExport" />
+          @frame="canvasEditorRef?.selectFrame()" @export="handleExport" />
         <div class="flex-1 min-h-0 rounded-lg border border-border overflow-hidden">
-          <CanvasEditor ref="canvasEditorRef" :canvas-data="canvasData.canvasData"
+          <CanvasEditor v-if="isNewCanvas || canvasData.id" ref="canvasEditorRef" :canvas-data="canvasData.canvasData" :project-id="currentProjectId"
             :pending-tool="pendingTool"
             @canvas-change="handleCanvasChange" @edit-image="handleEditImage"
             @node-placed="pendingTool = null" />
@@ -50,7 +50,7 @@
     <EntityPickerModal v-model="showEntityPicker" @insert="handleEntityInsert" />
 
     <!-- Document Picker Modal -->
-    <Modal v-model="showDocPicker" :title="pickerSelectedItem ? pickerSelectedItem.name : 'Select Document'"
+    <Modal class="tool-overlay reference-picker" v-model="showDocPicker" :title="pickerSelectedItem ? pickerSelectedItem.name : 'Select Document'"
       :wide="!!pickerSelectedItem">
       <!-- Step 1: List -->
       <div v-if="!pickerSelectedItem" class="flex flex-col gap-1 max-h-64 overflow-y-auto">
@@ -87,11 +87,11 @@
         <p class="text-[10px] text-text-muted shrink-0">Select a fragment of text, or click "Add" for the whole document.</p>
         <div class="flex gap-4 flex-1 min-h-0">
           <!-- Content -->
-          <div ref="fragmentContentRef"
+          <div ref="fragmentContentRef" @mouseup="captureExcerpt" @keyup="captureExcerpt"
             class="flex-1 min-w-0 overflow-y-auto border border-border rounded-lg p-5 text-sm text-text-primary picker-content select-text cursor-text"
             v-html="pickerHighlightedContent"></div>
           <!-- TOC sidebar -->
-          <div v-if="pickerHeadings.length > 0" class="w-64 shrink-0 overflow-y-auto border-l border-border pl-4">
+          <div v-if="pickerHeadings.length > 0" class="w-32 shrink-0 overflow-y-auto border-l border-border pl-4">
             <p class="text-xs font-semibold text-text-secondary uppercase tracking-wider mb-3">Contents</p>
             <div class="flex flex-col gap-1">
               <button v-for="(h, i) in pickerHeadings" :key="i" @click="scrollToHeading(h)"
@@ -106,12 +106,13 @@
       </div>
       <template v-if="pickerSelectedItem" #footer>
         <Button variant="secondary" size="small" @click="showDocPicker = false; pickerSelectedItem = null">Cancel</Button>
-        <Button size="small" @click="confirmFragment('docRef')">Add</Button>
+        <Button size="small" @click="confirmFragment('docRef')">Insert file</Button>
+        <Button size="small" :disabled="!excerpt" @click="confirmFragment('docRef', true)">Insert excerpt</Button>
       </template>
     </Modal>
 
     <!-- Resource Picker Modal -->
-    <Modal v-model="showResourcePicker" :title="pickerSelectedItem ? pickerSelectedItem.name : 'Select Resource'"
+    <Modal class="tool-overlay reference-picker" v-model="showResourcePicker" :title="pickerSelectedItem ? pickerSelectedItem.name : 'Select Resource'"
       :wide="!!pickerSelectedItem">
       <!-- Step 1: List -->
       <div v-if="!pickerSelectedItem" class="flex flex-col gap-1 max-h-64 overflow-y-auto">
@@ -151,11 +152,11 @@
         <p class="text-[10px] text-text-muted shrink-0">Select a fragment of text, or click "Add" for the whole document.</p>
         <div class="flex gap-4 flex-1 min-h-0">
           <!-- Content -->
-          <div ref="fragmentContentRef"
+          <div ref="fragmentContentRef" @mouseup="captureExcerpt" @keyup="captureExcerpt"
             class="flex-1 min-w-0 overflow-y-auto border border-border rounded-lg p-5 text-sm text-text-primary picker-content select-text cursor-text"
             v-html="pickerHighlightedContent"></div>
           <!-- TOC sidebar -->
-          <div v-if="pickerHeadings.length > 0" class="w-64 shrink-0 overflow-y-auto border-l border-border pl-4">
+          <div v-if="pickerHeadings.length > 0" class="w-32 shrink-0 overflow-y-auto border-l border-border pl-4">
             <p class="text-xs font-semibold text-text-secondary uppercase tracking-wider mb-3">Contents</p>
             <div class="flex flex-col gap-1">
               <button v-for="(h, i) in pickerHeadings" :key="i" @click="scrollToHeading(h)"
@@ -170,7 +171,8 @@
       </div>
       <template v-if="pickerSelectedItem" #footer>
         <Button variant="secondary" size="small" @click="showResourcePicker = false; pickerSelectedItem = null">Cancel</Button>
-        <Button size="small" @click="confirmFragment('resourceRef')">Add</Button>
+        <Button size="small" @click="confirmFragment('resourceRef')">Insert file</Button>
+        <Button size="small" :disabled="!excerpt" @click="confirmFragment('resourceRef', true)">Insert excerpt</Button>
       </template>
     </Modal>
 
@@ -449,6 +451,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePane } from '../composables/useWorkbench';
 import { useId, ref, onMounted, computed, watch, type CSSProperties } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useCanvas } from '../services/canvas/useCanvas';
@@ -475,6 +478,7 @@ import { getApiBaseUrl } from '../services/apiBase';
 
 const formId = useId();
 
+const pane=usePane();
 const route = useRoute();
 const router = useRouter();
 const projectStore = useProjectStore();
@@ -491,6 +495,7 @@ const canvasData = ref<Partial<CanvasRecord> & { name: string; canvasData: Canva
   name: '',
   canvasData: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
 });
+const currentProjectId = computed(() => canvasData.value.project?.id || canvasData.value.projectId || projectStore.currentProject?.id);
 const thread = ref(null);
 const isSaving = ref(false);
 const savedSuccessfully = ref(false);
@@ -546,7 +551,7 @@ const infographicModalTitle = computed(() => {
 });
 
 const fetchProjectStats = async () => {
-  const projectId = projectStore.currentProject?.id;
+  const projectId = currentProjectId.value;
   if (!projectId || projectStats.value) return;
   loadingStats.value = true;
   try {
@@ -685,7 +690,7 @@ const handleEntityInsert = (config: { entityId: number; entityName: string; enti
       entityId: config.entityId,
       entityName: config.entityName,
       entityType: config.entityType,
-      projectId: projectStore.currentProject?.id,
+      projectId: currentProjectId.value,
     });
   }
 };
@@ -765,6 +770,7 @@ const pickerHeadings = computed(() => {
 const pickerHighlightedContent = computed(() => {
   if (!pickerSelectedItem.value) return '';
   const html = pickerSelectedItem.value.htmlContent;
+  if (!html) return '<p>No readable text available. Insert the complete file instead.</p>';
   if (!pickerSearch.value.trim()) return html;
   const term = pickerSearch.value.trim().replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
   const regex = new RegExp(`(${term})`, 'gi');
@@ -798,8 +804,8 @@ const isNewCanvas = computed(() => route.params.id === 'new');
 const breadcrumbItems = computed(() => {
   const items = [];
   items.push({
-    name: projectStore.currentProject.name,
-    path: `/project/${projectStore.currentProject.id}`,
+    name: projectStore.currentProject?.name,
+    path: `/project/${currentProjectId.value}`,
   });
   if (thread.value) {
     items.push({
@@ -826,19 +832,23 @@ onMounted(async () => {
   }
 
   const threadId = resolveThreadId();
-  let projectId = route.query.projectId || projectStore.currentProject.id;
+  let projectId = route.query.projectId || currentProjectId.value;
 
   try {
     if (threadId) {
       thread.value = await loadThread(String(threadId));
       if (thread.value && thread.value.project) {
-        projectId = thread.value.project;
+        projectId = thread.value.project.id || thread.value.project;
       }
     }
   } catch (error) {
     console.error('Error loading hierarchy data for breadcrumbs:', error);
   }
 
+  if(pane) {
+    canvasData.value.projectId = Number(projectId) || undefined;
+    pane.describe({name:canvasData.value.name || 'Canvas',threadId:Number(threadId)||undefined,projectId:currentProjectId.value});
+  }
   if (isNewCanvas.value) {
     canvasData.value = {
       name: '',
@@ -861,8 +871,6 @@ const autoSave = useAutoSave(async () => {
       await saveCanvas(canvasData.value.id, { canvasData: pendingCanvasData });
     }
     savedSuccessfully.value = true;
-  } catch (error) {
-    console.error('Error saving canvas:', error);
   } finally {
     isSaving.value = false;
     setTimeout(() => {
@@ -882,6 +890,12 @@ const handleCanvasChange = (data: CanvasData) => {
   autoSave.trigger();
 };
 
+const titleSave = useAutoSave(async()=>{
+  const name=canvasData.value.name;
+  await saveCanvas(canvasData.value.id,{name});
+  pane?.describe({name,threadId:Number(resolveThreadId())||undefined,projectId:currentProjectId.value});
+});
+pane?.beforeClose(async()=>await autoSave.flush() && await titleSave.flush());
 const handleNameChange = () => {
   if (!canvasData.value.name) return;
   if (isNewCanvas.value) {
@@ -889,7 +903,8 @@ const handleNameChange = () => {
     handleCanvasChange(canvasData.value.canvasData || { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } });
     return;
   }
-  saveCanvas(canvasData.value.id, { name: canvasData.value.name });
+  titleSave.trigger();
+  void titleSave.flush();
 };
 
 const onSelectTool = (tool: string, data: CanvasNodeData) => {
@@ -909,7 +924,7 @@ const handleExport = () => {
 // Document picker
 const openDocPicker = async () => {
   pickerSelectedItem.value = null;
-  const projectId = projectStore.currentProject?.id;
+  const projectId = currentProjectId.value;
   if (projectId) {
     try {
       projectDocs.value = await loadDocumentsByProject(String(projectId));
@@ -927,14 +942,14 @@ const loadDocContent = async (doc: PickerDocument) => {
     pickerSelectedItem.value = {
       id: doc.id,
       name: doc.name,
-      htmlContent: full.content || '<p>No content</p>',
+      htmlContent: full.content || '',
       type: 'doc',
     };
   } catch {
     pickerSelectedItem.value = {
       id: doc.id,
       name: doc.name,
-      htmlContent: '<p>Could not load content</p>',
+      htmlContent: '',
       type: 'doc',
     };
   }
@@ -947,30 +962,40 @@ const loadResourceContent = async (res: PickerResource) => {
     pickerSelectedItem.value = {
       id: res.id,
       name: res.title || res.name,
-      htmlContent: full.content || '<p>No content</p>',
+      htmlContent: full.content || '',
       type: 'resource',
     };
   } catch {
     pickerSelectedItem.value = {
       id: res.id,
       name: res.title || res.name,
-      htmlContent: '<p>Could not load content</p>',
+      htmlContent: '',
       type: 'resource',
     };
   }
 };
 
-const getSelectedText = (): string => {
+const excerpt = ref('');
+const excerptPage = ref<number>();
+watch([pickerSelectedItem, pickerSearch], () => {
+  excerpt.value = '';
+  excerptPage.value = undefined;
+});
+function captureExcerpt() {
   const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return '';
+  if (!selection?.rangeCount) return;
   const range = selection.getRangeAt(0);
-  if (!fragmentContentRef.value?.contains(range.commonAncestorContainer)) return '';
-  return selection.toString().trim();
-};
+  if (!fragmentContentRef.value?.contains(range.commonAncestorContainer) || !pickerSelectedItem.value?.htmlContent) return;
+  excerpt.value = selection.toString().trim();
+  const element = range.startContainer.nodeType === Node.ELEMENT_NODE
+    ? range.startContainer as Element : range.startContainer.parentElement;
+  const page = Number(element?.closest('[data-page]')?.getAttribute('data-page'));
+  excerptPage.value = Number.isSafeInteger(page) && page > 0 ? page : undefined;
+}
 
-const confirmFragment = (nodeType: 'docRef' | 'resourceRef') => {
-  if (!pickerSelectedItem.value) return;
-  const selected = getSelectedText();
+const confirmFragment = (nodeType: 'docRef' | 'resourceRef', useExcerpt = false) => {
+  if (!pickerSelectedItem.value || (useExcerpt && !excerpt.value)) return;
+  const selected = useExcerpt ? excerpt.value : '';
   const title = selected || pickerSelectedItem.value.name;
 
   const data: CanvasNodeData = {
@@ -979,6 +1004,7 @@ const confirmFragment = (nodeType: 'docRef' | 'resourceRef') => {
       ? { docId: pickerSelectedItem.value.id }
       : { resourceId: pickerSelectedItem.value.id }),
     sourceName: pickerSelectedItem.value.name,
+    ...(selected ? { excerpt: selected, sourcePage: excerptPage.value } : {}),
   };
 
   let style: CSSProperties | undefined;
@@ -1005,7 +1031,7 @@ const openImageModal = async () => {
   imagePreviewError.value = false;
   imageTab.value = 'url';
   // Load image resources from project
-  const projectId = projectStore.currentProject?.id;
+  const projectId = currentProjectId.value;
   if (projectId) {
     try {
       const all = await loadResourcesByProject(String(projectId));
@@ -1036,7 +1062,7 @@ const handleEditImage = async (nodeId: string, currentSrc: string) => {
   imageUrl.value = currentSrc;
   imagePreviewError.value = false;
   imageTab.value = 'url';
-  const projectId = projectStore.currentProject?.id;
+  const projectId = currentProjectId.value;
   if (projectId) {
     try {
       const all = await loadResourcesByProject(String(projectId));
@@ -1068,7 +1094,7 @@ const selectImageResource = (res: PickerResource) => {
 // Resource picker
 const openResourcePicker = async () => {
   pickerSelectedItem.value = null;
-  const projectId = projectStore.currentProject?.id;
+  const projectId = currentProjectId.value;
   if (projectId) {
     try {
       projectResources.value = await loadResourcesByProject(String(projectId));
@@ -1088,11 +1114,13 @@ const handleRemoveConfirm = async () => {
   showRemoveModal.value = false;
   if (!canvasData.value.id) return;
   try {
+    if(!await autoSave.flush() || !await titleSave.flush())return;
     await removeCanvas(canvasData.value.id);
+    if(pane)return pane.removed();
     if (thread.value) {
       router.push(`/thread/${thread.value.id}`);
     } else {
-      router.push(`/project/${projectStore.currentProject.id}`);
+      router.push(`/project/${currentProjectId.value}`);
     }
   } catch (error) {
     console.error('Failed to remove canvas:', error);

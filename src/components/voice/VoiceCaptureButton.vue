@@ -6,6 +6,9 @@
     :aria-label="ariaLabel"
     :title="tooltip || ariaLabel"
     @pointerdown="onPointerDown"
+    @keydown.space.prevent="onKeyDown"
+    @keydown.enter.prevent="onKeyDown"
+    @blur="releaseKeyboard()"
     @contextmenu.prevent
   >
     <span class="flex items-center gap-1.5">
@@ -160,14 +163,31 @@ const buttonClass = computed(() => {
 let holding = false;
 let pointerCancelled = false;
 
+let heldKey = '';
 function onPointerDown(ev: PointerEvent) {
+  if (ev.button === 0) beginHold();
+}
+
+function onKeyDown(ev: KeyboardEvent) {
+  if (!ev.repeat) beginHold(ev.key);
+}
+
+function releaseKeyboard(ev?: KeyboardEvent) {
+  if (heldKey && (!ev || ev.key === heldKey)) onWindowPointerUp();
+}
+
+function beginHold(key = '') {
   if (locked || props.disabled) return;
   if (state.value !== 'idle' && state.value !== 'error') return;
-  if (ev.button !== 0) return; // primary button only
+  heldKey = key;
   pointerCancelled = false;
   holding = true;
-  window.addEventListener('pointerup', onWindowPointerUp);
-  window.addEventListener('pointercancel', onWindowPointerCancel);
+  if (key) window.addEventListener('keyup', releaseKeyboard);
+  else {
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
+  }
+  window.addEventListener('blur', onWindowPointerUp);
   void startSession().then(() => {
     // If released during startup, stop immediately.
     if (!holding && state.value === 'recording') {
@@ -177,6 +197,9 @@ function onPointerDown(ev: PointerEvent) {
 }
 
 function releasePointer() {
+  heldKey = '';
+  window.removeEventListener('keyup', releaseKeyboard);
+  window.removeEventListener('blur', onWindowPointerUp);
   window.removeEventListener('pointerup', onWindowPointerUp);
   window.removeEventListener('pointercancel', onWindowPointerCancel);
   holding = false;

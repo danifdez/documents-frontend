@@ -13,7 +13,13 @@
                 <div class="mt-2">
                     <ul class="list-disc list-inside space-y-2">
                         <li v-for="(kp, idx) in keyPoints" :key="idx"
-                            class="text-sm text-text-secondary">{{ kp }}</li>
+                            class="text-sm text-text-secondary">
+                            {{ kp }}
+                            <button v-if="links?.has(normalizePassage(kp))" class="text-accent ml-1 text-xs"
+                                @click="emit('locate', links.get(normalizePassage(kp))!)">
+                                Show on page {{ links.get(normalizePassage(kp))?.sourcePage }}
+                            </button>
+                        </li>
                     </ul>
                 </div>
             </details>
@@ -42,7 +48,10 @@
 import Badge from '../ui/Badge.vue';
 import EmptyState from '../ui/EmptyState.vue';
 
+import { normalizePassage, type PassageLink } from './passageLinks';
+const emit = defineEmits<{ locate: [link: PassageLink] }>();
 defineProps<{
+    links?: Map<string, PassageLink>;
     summary?: string | null;
     keyPoints?: string[] | null;
     keywords?: string[] | null;

@@ -142,6 +142,16 @@ describe('offline documents through the Electron bridge', () => {
     expect(await window.electronAPI.offlineDeleteItem(workspaceId, 'resource', 333)).toBeUndefined();
   });
 
+  it('protects unsent edits when refreshing or removing a project bundle',async()=>{
+    mockBundle();
+    await store.makeAvailableOffline('project',7);
+    await store.addPendingChange('doc',21,'PATCH',{name:'My draft'});
+    await store.makeAvailableOffline('project',7);
+    await expect(store.removeOffline('project',7)).rejects.toThrow('Sync pending edits');
+    expect((await getOfflineItem(workspaceId,'doc',21))?.data.name).toBe('My draft');
+    expect(await window.electronAPI.offlineGetPendingChanges(workspaceId)).toHaveLength(1);
+  });
+
   it('queues optimistic edits and replays them after reconnection, handling conflicts and pulling project changes', async () => {
     mockBundle();
     await store.makeAvailableOffline('project', 7);
@@ -158,11 +168,11 @@ describe('offline documents through the Electron bridge', () => {
     const serverDoc = { id: 21, name: 'Server title' };
     api.post.mockResolvedValue({ data: { results: [
       { status: 'conflict', entityType: 'doc', entityId: 21, serverData: serverDoc },
-      { status: 'ok', entityType: 'doc', entityId: 99 },
+      { status: 'applied', entityType: 'doc', entityId: 99 },
     ] } });
     api.get.mockResolvedValue({ data: {
       resources: [{ id: 11, name: 'Updated scan' }],
-      docs: [{ id: 22, name: 'New note' }],
+      docs: [serverDoc, { id: 22, name: 'New note' }],
       threads: [{ id: 32, name: 'Updated research' }],
       comments: [{ id: 42, text: 'Updated comment' }],
       marks: [{ id: 51, label: 'Updated mark' }],
@@ -177,11 +187,70 @@ describe('offline documents through the Electron bridge', () => {
       })),
     });
     expect(api.get).toHaveBeenLastCalledWith('/offline/changes', { params: { projectId: 7, since: checkpoint } });
-    expect(store.pendingChangeCount).toBe(0);
-    expect(await window.electronAPI.offlineCountPendingChanges(workspaceId)).toBe(0);
-    expect(await getOfflineItem(workspaceId, 'doc', 21)).toMatchObject({ data: serverDoc });
+    expect(store.pendingChangeCount).toBe(1);
+    expect(await window.electronAPI.offlineGetPendingChanges(workspaceId)).toEqual([{...pending[0],syncIssue:{remote:serverDoc}}]);
+    const afterRestart=useOfflineStore(createPinia());
+    await afterRestart.loadOfflineState();
+    expect(afterRestart.issues).toEqual(store.issues);
+    expect(store.issues[0].remote).toEqual(serverDoc);
+    expect(await getOfflineItem(workspaceId, 'doc', 21)).toMatchObject({ data:{name:'Offline title'} });
     expect(await getOfflineItem(workspaceId, 'reading-point', 62)).toMatchObject({ data: { name: 'Updated point' } });
     expect(store.isSyncing).toBe(false);
+  });
+
+  it('keeps errors and newer edits when acknowledging a partial response',async()=>{
+    await store.addPendingChange('doc', 1, 'PATCH', {name:'A'});
+    await store.addPendingChange('doc', 2, 'PATCH', {name:'B'});
+    api.post.mockImplementationOnce(async()=>{
+      await store.addPendingChange('doc',1,'PATCH',{name:'C'});
+      return {data:{results:[
+        {status:'applied',entityType:'doc',entityId:1},
+        {status:'error',entityType:'doc',entityId:2},
+      ]}};
+    });
+    await store.syncOnReconnect();
+    const remaining=await window.electronAPI.offlineGetPendingChanges(workspaceId);
+    expect(remaining.map(r=>r.payload)).toEqual([{name:'B'},{name:'C'}]);
+  });
+
+  it('isolates retries and requires fresh consent after a second note conflict', async () => {
+    await store.loadOfflineState();
+    store.isOnline = true;
+    await store.addPendingChange('note', 70, 'PATCH', { content: 'sent' });
+    await store.addPendingChange('note', 71, 'PATCH', { content: 'mine' });
+    await store.addPendingChange('doc', 21, 'PATCH', { name: 'another' });
+    const first = { id: 71, content: 'remote', updatedAt: '2026-02-01T10:00:00Z' };
+    const second = { ...first, content: 'updated', updatedAt: '2026-02-01T11:00:00Z' };
+    api.post.mockResolvedValueOnce({ data: { results: [
+      { status: 'applied', entityType: 'note', entityId: 70 },
+      { status: 'conflict', entityType: 'note', entityId: 71, serverData: first },
+      { status: 'error', entityType: 'doc', entityId: 21 },
+    ] } });
+    await store.syncOnReconnect();
+    expect(store.pendingChangeCount).toBe(2);
+    store = useOfflineStore(createPinia());
+    await store.loadOfflineState();
+    store.isOnline = true;
+    expect(store.pendingChangeCount).toBe(2);
+    expect(store.issues.map(issue => issue.id)).toEqual([71, 21]);
+    const [conflict, failed] = store.issues;
+    api.post.mockResolvedValueOnce({ data: { results: [
+      { status: 'applied', entityType: 'doc', entityId: 21 },
+    ] } });
+    await store.handleIssue(failed, 'retry');
+    expect(api.post.mock.calls[1][1].changes).toEqual([expect.objectContaining({ entityId: 21 })]);
+    expect(store.issues).toEqual([conflict]);
+    api.post.mockResolvedValueOnce({ data: { status: 'conflict', serverData: second } });
+    await expect(store.handleIssue(conflict, 'both')).rejects.toThrow('server version changed');
+    await expect(store.handleIssue(conflict, 'both')).rejects.toThrow('Review');
+    expect(api.post).toHaveBeenCalledTimes(3);
+    api.post.mockResolvedValueOnce({ data: { status: 'applied', serverData: second, copy: { id: 77 } } });
+    await store.handleIssue(store.issues[0], 'both');
+    expect(api.post).toHaveBeenLastCalledWith('/offline/notes/71/resolve', {
+      expectedUpdatedAt: second.updatedAt, choice: 'both', changes: { content: 'mine' },
+    });
+    expect(store.pendingChangeCount).toBe(0);
+    expect(store.issues).toEqual([]);
   });
 
   it('preserves queued changes if synchronization fails and keeps the queue scoped to that workspace', async () => {

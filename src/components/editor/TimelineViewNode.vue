@@ -102,6 +102,7 @@
 </template>
 
 <script setup lang="ts">
+import { watchThemeClass } from '../../composables/useTheme';
 import { renderTimelinePreview } from '../../services/timelines/renderTimelinePreview';
 import type { TimelineEvent, TimelineEpoch } from '../../types/timeline';
 import { getResponseError } from '../../utils/errorDetails';
@@ -212,6 +213,7 @@ const loadTimeline = async () => {
     }
 };
 
+watchThemeClass(renderImage);
 function renderImage() {
     timelineImage.value = renderTimelinePreview(sortedEvents.value, epochs.value, 400, event => event.title || '');
 }

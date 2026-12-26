@@ -186,10 +186,13 @@ export function registerStandaloneHandlers({ store, getMainWindow }: StandaloneH
       }
 
       const previousPort = resolveStandaloneBackendPort(store);
+      const running = standaloneManager.isRunning();
+      if (running) {
+        try { await standaloneManager.stop(); }
+        catch (err: unknown) { return { success: false, error: getErrorMessage(err) }; }
+      }
       store.set('standaloneBackendPort', port);
-      if (!standaloneManager.isRunning()) return { success: true };
-
-      await standaloneManager.stop();
+      if (!running) return { success: true };
       try {
         return { success: true, url: await startStandalone(store) };
       } catch (err: unknown) {

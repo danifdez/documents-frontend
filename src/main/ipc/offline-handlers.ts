@@ -44,6 +44,26 @@ async function writeJson(filePath: string, data: unknown): Promise<void> {
   await fs.writeFile(filePath, JSON.stringify(data), 'utf-8');
 }
 
+// The same window may enqueue more changes while a response is in flight.
+let pendingWrite = Promise.resolve();
+async function editQueue(wsId: string, update: (items:OfflinePendingChange[])=>OfflinePendingChange[]) {
+  const operation = pendingWrite.then(async () => {
+    const file = pendingPath(wsId);
+    let queued: OfflinePendingChange[];
+    try { queued = JSON.parse(await fs.readFile(file, 'utf8')); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      queued = [];
+    }
+    const next = update(queued);
+    await writeJson(file+'.tmp', next);
+    await fs.rename(file+'.tmp', file);
+    return next.length;
+  });
+  pendingWrite = operation.then(():void=>{},():void=>{});
+  return operation;
+}
+
 export function createOfflineHandlers(): IpcHandlerMap {
   return {
     [IpcChannels.offline.putItem]: async (_, item: OfflineItem) => {
@@ -112,10 +132,30 @@ export function createOfflineHandlers(): IpcHandlerMap {
     },
 
     [IpcChannels.offline.addPendingChange]: async (_, wsId: string, entityType: string, entityId: number, method: string, payload: unknown) => {
-      const p = pendingPath(wsId);
-      const changes = await readJsonSafe<OfflinePendingChange[]>(p, []);
-      changes.push({ workspaceId: wsId, entityType, entityId, method, payload, timestamp: new Date().toISOString() });
-      await writeJson(p, changes);
+      await editQueue(wsId, changes => [...changes,{ workspaceId: wsId, entityType, entityId, method, payload, timestamp: new Date().toISOString() }]);
+    },
+
+    [IpcChannels.offline.acknowledgeChanges]: async (_, wsId:string, applied:OfflinePendingChange[], rejected:OfflinePendingChange[] = []) => {
+      return editQueue(wsId, changes=>{
+        const receipts = new Map<string,number>();
+        const identity=(change:OfflinePendingChange)=>JSON.stringify({...change,syncIssue:undefined});
+        const issues=new Map(rejected.map(change=>[identity(change),change.syncIssue]));
+        for (const change of applied) {
+          const key = identity(change);
+          receipts.set(key,(receipts.get(key) || 0)+1);
+        }
+        return changes.filter(change=>{
+          const key = identity(change);
+          const count = receipts.get(key) || 0;
+          if (!count) {
+            const issue=issues.get(key);
+            if(issue)change.syncIssue=issue;
+            return true;
+          }
+          receipts.set(key,count-1);
+          return false;
+        });
+      });
     },
 
     [IpcChannels.offline.getPendingChanges]: async (_, wsId: string) => {
@@ -128,7 +168,7 @@ export function createOfflineHandlers(): IpcHandlerMap {
     },
 
     [IpcChannels.offline.clearPendingChanges]: async (_, wsId: string) => {
-      await writeJson(pendingPath(wsId), []);
+      await editQueue(wsId,()=>[]);
     },
 
     [IpcChannels.offline.getManifest]: async (_, wsId: string) => {

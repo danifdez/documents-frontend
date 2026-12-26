@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'vue';
 
 export interface CanvasRecord {
+  project?: { id: number; name: string } | null;
   id: number;
   name: string;
   canvasData: CanvasData | null;
@@ -57,6 +58,9 @@ export interface CanvasNodeData {
   src?: string;
   alt?: string;
   sourceName?: string;
+  sourcePage?: number;
+  excerpt?: string;
+  groupId?: string;
   docId?: number;
   resourceId?: number;
   chartId?: number;

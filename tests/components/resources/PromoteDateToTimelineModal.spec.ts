@@ -72,6 +72,18 @@ describe('promoting a source date to a timeline', () => {
     await waitFor(() => expect(view.emitted().promoted).toEqual([[{ timelineId: 10, event: expect.any(Object) }]]));
   });
 
+  it('recovers a created timeline when its first response did not arrive', async () => {
+    const view = await openModal();
+    await fireEvent.click(await screen.findByRole('radio', { name: 'Create new timeline…' }));
+    api.post.mockRejectedValueOnce(new Error('Response lost'));
+    await fireEvent.click(button('Add to timeline'));
+    await screen.findByText('Response lost');
+    api.get.mockResolvedValueOnce({ data: [{ ...api.post.mock.calls[0][1], id: 27 }] });
+    await fireEvent.click(button('Add to timeline'));
+    await waitFor(() => expect(view.emitted().promoted).toEqual([[{ timelineId: 27, event: expect.any(Object) }]]));
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a missing project without creating a timeline, and cancel closes the form', async () => {
     const view = await openModal(null);
     expect(api.get).not.toHaveBeenCalled();

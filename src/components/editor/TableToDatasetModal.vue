@@ -1,16 +1,12 @@
 <template>
-    <Teleport to="body">
-        <Transition name="modal">
-            <div v-if="modelValue"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-                <div
-                    class="bg-surface-elevated rounded-xl shadow-2xl shadow-black/10 border border-border max-w-2xl w-full mx-4 overflow-hidden">
-                    <div class="px-6 py-4 border-b border-border-light flex items-center justify-between">
-                        <h3 class="text-base font-semibold text-text-primary tracking-tight">Convert Table to Dataset
+    <WorkspaceDialog v-if="modelValue" label="Convert table to dataset" :busy="creating" compact
+        @close="handleClose">
+        <div class="workflow-header px-6 py-4 border-b border-border-light flex items-center justify-between">
+                        <h3 class="text-xl font-semibold text-text-primary tracking-tight">Convert Table to Dataset
                         </h3>
                         <div class="flex items-center gap-2">
                             <span v-for="(label, i) in ['Configure', 'Result']" :key="i"
-                                class="px-2 py-0.5 rounded-full text-[10px] font-medium"
+                                class="px-2 py-0.5 rounded-full text-xs font-medium"
                                 :class="step === i + 1
                                     ? 'bg-accent text-white'
                                     : step > i + 1
@@ -21,7 +17,7 @@
                         </div>
                     </div>
 
-                    <div class="px-6 py-5">
+                    <div class="workflow-fields px-6 py-5">
                         <!-- Step 1: Configure -->
                         <div v-if="step === 1" class="space-y-4">
                             <div>
@@ -35,7 +31,7 @@
                                 <div class="block text-xs font-medium text-text-secondary mb-1.5">Inferred schema
                                     <span class="text-text-muted font-normal">({{ inferredSchema.length }}
                                         fields)</span></div>
-                                <div class="border border-border rounded-lg overflow-hidden">
+                                <div class="border border-border rounded-lg overflow-x-auto">
                                     <table class="w-full text-xs">
                                         <thead>
                                             <tr class="bg-surface border-b border-border">
@@ -96,7 +92,7 @@
                             </div>
 
                             <!-- Replace table option -->
-                            <label
+                            <label v-if="!source"
                                 class="flex items-center gap-2 text-sm text-text-primary cursor-pointer hover:bg-surface-hover rounded px-2 py-1.5 -mx-2 transition-colors">
                                 <input type="checkbox" v-model="replaceTable"
                                     class="rounded border-border text-accent focus:ring-accent/20" />
@@ -132,7 +128,7 @@
                         </div>
                     </div>
 
-                    <div class="px-6 py-4 border-t border-border-light flex justify-end gap-2.5">
+                    <div class="workflow-footer px-6 py-4 border-t border-border-light flex justify-end gap-2.5">
                         <Button @click="handleClose" variant="secondary">
                             {{ step === 2 ? 'Close' : 'Cancel' }}
                         </Button>
@@ -144,13 +140,11 @@
                             Open Dataset
                         </Button>
                     </div>
-                </div>
-            </div>
-        </Transition>
-    </Teleport>
+    </WorkspaceDialog>
 </template>
 
 <script setup lang="ts">
+import WorkspaceDialog from '../ui/WorkspaceDialog.vue';
 import { useId, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDatasets, type DatasetField, type ImportFromFileResult } from '../../services/datasets/useDatasets';
@@ -164,6 +158,8 @@ const modelValue = defineModel<boolean>({ required: true });
 
 const props = defineProps<{
     tableData: ParsedTable | null;
+    source?:{resourceId:number;tables:number[]};
+    suggestedName?:string;
     projectId?: number;
 }>();
 
@@ -183,7 +179,7 @@ const notification = useNotification();
 const step = ref(1);
 const datasetName = ref('');
 const inferredSchema = ref<DatasetField[]>([]);
-const replaceTable = ref(true);
+const replaceTable = ref(false);
 const creating = ref(false);
 const result = ref<ImportFromFileResult | null>(null);
 
@@ -192,8 +188,8 @@ watch(modelValue, (open) => {
         step.value = 1;
         creating.value = false;
         result.value = null;
-        replaceTable.value = true;
-        datasetName.value = 'Table Dataset';
+        replaceTable.value = false;
+        datasetName.value = props.suggestedName||'Table Dataset';
         inferredSchema.value = props.tableData.headers.map((header, colIndex) => {
             const values = props.tableData!.rows
                 .map(row => row[colIndex])
@@ -231,19 +227,23 @@ const handleCreate = async () => {
         result.value = await createFromTable({
             name: datasetName.value.trim(),
             headers: props.tableData.headers,
+            types: inferredSchema.value.map(field => field.type),
             rows: props.tableData.rows,
+            ...(props.source?{source:props.source}:{}),
             projectId: props.projectId,
         });
         step.value = 2;
         emit('created', {
             datasetId: result.value.dataset.id,
             datasetName: result.value.dataset.name,
-            schema: inferredSchema.value,
-            replaceTable: replaceTable.value,
+            schema: result.value.dataset.schema || inferredSchema.value,
+            replaceTable: replaceTable.value && !result.value.errors?.length,
         });
+        if (result.value.errors?.length) { notification.error("Some rows could not be imported. The original table has been kept."); return; }
         notification.success(`Dataset "${result.value.dataset.name}" created with ${result.value.imported} records`);
     } catch {
-        notification.error('Failed to create dataset from table');
+        notification.error('Failed to create dataset from table. The original table has been kept.');
+        if (!props.source) handleClose();
     } finally {
         creating.value = false;
     }

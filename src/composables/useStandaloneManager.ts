@@ -147,9 +147,12 @@ export function useStandaloneManager() {
         await loadStandaloneStatus();
     }
 
+    let unsubscribeProgress: (() => void) | undefined;
+    onUnmounted(() => unsubscribeProgress?.());
     function subscribeDownloadProgress() {
         if (isElectron && window.electronAPI.onStandaloneDownloadProgress) {
-            window.electronAPI.onStandaloneDownloadProgress((progress) => {
+            unsubscribeProgress?.();
+            unsubscribeProgress = window.electronAPI.onStandaloneDownloadProgress((progress) => {
                 downloadProgress.value = progress;
                 if (progress.warning) notification.warning(progress.warning);
             });

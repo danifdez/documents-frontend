@@ -15,6 +15,7 @@ export interface OfflineItem {
 }
 
 export interface OfflinePendingChange {
+  syncIssue?: {remote?: OfflineEntity};
   workspaceId: string;
   entityType: string;
   entityId: number;

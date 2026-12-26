@@ -67,6 +67,20 @@ afterEach(() => {
 });
 
 describe('dataset records', () => {
+  it('keeps table filters and sorting while inspecting analysis alongside records', async()=>{
+    await openDataset();
+    await fireEvent.click(screen.getByRole('columnheader',{name:/Population/}));
+    const field=screen.getByRole('textbox',{name:'Search across text fields'});
+    await fireEvent.update(field,'Madrid');
+    await fireEvent.click(button('Show table and analysis together'));
+    expect(screen.getByRole('columnheader',{name:/Population/})).toBeTruthy();
+    expect(button('Summary')).toBeTruthy();
+    await fireEvent.click(button('Show one view'));
+    await fireEvent.click(button('Data'));
+    expect(screen.getByRole('textbox',{name:'Search across text fields'})).toHaveProperty('value','Madrid');
+    expect(lastRecordsRequest()?.[1].params.sort).toBe('population');
+  });
+
   it('sends the numeric filter, text search and sort direction with record requests', async () => {
     await openDataset();
     await fireEvent.click(screen.getByRole('columnheader', { name: /Population/ }));
@@ -181,6 +195,24 @@ describe('dataset records', () => {
 });
 
 describe('dataset schema and saved views', () => {
+  it('retains the unsaved type after reviewing incompatible records and cancelling', async () => {
+    await openDataset();
+    api.post.mockResolvedValue({ data: {
+      safe: false, removedFields: [], typeChanges: [
+        { key: 'city', name: 'City', oldType: 'text', newType: 'number', incompatibleRecords: 2 },
+      ],
+    } });
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Schema' })[0]);
+    const type = () => screen.getAllByLabelText('Field type')[0] as HTMLSelectElement;
+    await fireEvent.update(type(), 'number');
+    await fireEvent.click(button('Save'));
+    expect(await screen.findByText('2 incompatible')).toBeTruthy();
+    await fireEvent.click(button('Cancel'));
+    expect(type().value).toBe('number');
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(api.post.mock.calls.at(-1)?.[1].schema[0]).toMatchObject({key:'city',type:'number'});
+  });
+
   it('asks for confirmation before applying a schema change that removes existing data', async () => {
     const { dataset } = await openDataset();
     const nextSchema = schema.slice(1);
@@ -201,6 +233,33 @@ describe('dataset schema and saved views', () => {
     await waitFor(() => expect(notification.success).toHaveBeenCalledWith('Schema updated'));
     expect(api.post).toHaveBeenLastCalledWith('/datasets/9/analyze-schema', { schema: nextSchema });
     expect(api.patch).toHaveBeenCalledWith('/datasets/9', { name: dataset.name, description: dataset.description, schema: nextSchema });
+  });
+
+  it.each(['saved', 'current'])('reruns a saved chart with %s filters and leaves Data unchanged', async (choice) => {
+    const config = { chartType: 'bar', xField: 'city', search: 'Salamanca' };
+    await openDataset({ saved: [{ id: 21, name: 'Cities', config, createdAt: date }] });
+    const search = screen.getByRole('textbox', { name: 'Search across text fields' });
+    await fireEvent.update(search, 'Madrid');
+    await fireEvent.keyDown(search, { key: 'Enter' });
+    await fireEvent.click(screen.getByRole('button', { name: /^Saved/ }));
+    await fireEvent.click(screen.getByText('Cities'));
+    expect(api.post).not.toHaveBeenCalled();
+    api.post.mockResolvedValueOnce({ data: { executionId: 'refreshed' } });
+    await fireEvent.click(button('Use ' + choice + ' filters'));
+    expect(api.post).toHaveBeenCalledExactlyOnceWith('/datasets/9/stats', {
+      operation: 'chart', params: { ...config, search: choice === 'saved' ? 'Salamanca' : 'Madrid' },
+    });
+    await fireEvent.click(button('Data'));
+    expect(screen.getByRole('textbox', { name: 'Search across text fields' })).toHaveProperty('value', 'Madrid');
+    expect(config.search).toBe('Salamanca');
+  });
+
+  it('identifies missing fields instead of recalculating a saved view with different data', async () => {
+    await openDataset({ saved: [{ id: 25, name: 'Removed', config: { xField: 'deleted' }, createdAt: date }] });
+    await fireEvent.click(screen.getByRole('button', { name: /^Saved/ }));
+    await fireEvent.click(screen.getByText('Removed'));
+    expect(screen.getByText(/Missing fields: deleted/)).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it('summarizes saved views, filters by name and removes only the deleted view', async () => {
@@ -247,7 +306,7 @@ describe('dataset sources and CSV', () => {
     expect(notification.success).toHaveBeenCalledWith('Extraction started: 1 row queued');
   });
 
-  it('re-extracts a row and requires explicit consent to overwrite a manually edited cell', async () => {
+  it('re-extracts a row and requires explicit consent to re-extract a manually edited cell', async () => {
     const annotated: DatasetRecord = {
       ...first, sourceResourceId: 40,
       cellMetadata: { population: {
@@ -269,14 +328,30 @@ describe('dataset sources and CSV', () => {
     await fireEvent.click(button('Re-extract this cell'));
     const path = '/datasets/9/records/31/cells/population/re-extract';
     expect(api.post).toHaveBeenLastCalledWith(path, { force: false });
-    expect(await screen.findByRole('heading', { name: 'Overwrite manual edit?' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Check for a new value?' })).toBeTruthy();
     await fireEvent.click(button('Cancel'));
     expect(api.post).toHaveBeenCalledTimes(2);
     await fireEvent.click(screen.getByTitle('Show extraction source'));
     await fireEvent.click(button('Re-extract this cell'));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Overwrite' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Re-extract' }));
     expect(api.post).toHaveBeenLastCalledWith(path, { force: true });
     await waitFor(() => expect(notification.success).toHaveBeenCalledWith('Cell queued for re-extraction'));
+  });
+
+  it.each([true, false])('reviews a stored proposal by id without sending the cell value (%s)', async (accept) => {
+    const anchor = { sourceResourceId: 40, page: 2, quote: 'Updated census', editedByUser: false,
+      model: 'test-model', promptVersion: '1', extractedAt: date };
+    const proposal = { id: 'preview-1', value: 326, anchor };
+    const annotated = { ...first, sourceResourceId: 40, cellMetadata: {
+      population: { ...anchor, editedByUser: true, proposal },
+    } };
+    await openDataset({ sourceMode: 'resource_selection', initialRecords: [annotated] });
+    api.post.mockResolvedValueOnce({ data: { accepted: accept } });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    expect(screen.getByText('326')).toBeTruthy();
+    await fireEvent.click(button(accept ? 'Use new value' : 'Keep my edit'));
+    expect(api.post).toHaveBeenLastCalledWith('/datasets/9/records/31/cells/population/review',
+      { proposalId: 'preview-1', accept });
   });
 
   it('starts a configured source synchronization and reloads the dataset', async () => {

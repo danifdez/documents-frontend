@@ -1,11 +1,11 @@
 <template>
   <button type="button"
-    class="block w-full text-left rounded border border-border bg-surface-elevated px-2 py-1.5 shadow-sm cursor-pointer hover:shadow-md hover:border-accent/40 transition-all duration-150"
+    class="block text-left rounded border border-border bg-surface-elevated px-2 py-1.5 shadow-sm cursor-pointer hover:shadow-md hover:border-accent/40 transition-all duration-150"
     :style="{
       borderLeftColor: event.color,
       borderLeftWidth: '3px',
     }"
-    :class="cardClass"
+    :class="cardClass || 'w-full'"
     @click="$emit('click', event)"
   >
     <span class="block text-[11px] font-semibold text-text-primary truncate leading-tight">{{ event.title }}</span>

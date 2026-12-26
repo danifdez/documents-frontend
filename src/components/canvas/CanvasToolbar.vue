@@ -1,6 +1,15 @@
 <template>
   <div class="mb-2.5 flex flex-wrap items-center gap-1 bg-surface-elevated p-2 rounded-lg">
 
+    <button class="btn-secondary" @click="query='';showInsert=true">+ Insert</button>
+    <Modal v-model="showInsert" title="Insert on canvas" class="tool-overlay">
+      <input v-model="query" autofocus aria-label="Find a tool" placeholder="Find a tool" type="search" class="input-field w-full mb-3"/>
+      <div class="grid grid-cols-2 gap-1 overflow-y-auto">
+        <button v-for="item in choices" :key="item.label" class="text-left rounded px-3 py-2 hover:bg-surface-hover text-sm"
+          @click="showInsert=false;item.run()">{{item.label}}</button>
+      </div>
+      <p v-if="!choices.length" class="p-3 text-xs text-text-muted">No matching tools</p>
+    </Modal>
     <!-- Text -->
     <Button @click="selectTool('text')" title="Text" size="small" borderless
       :active="pendingTool === 'text'">
@@ -49,6 +58,11 @@
 
     <div class="flex-1"></div>
 
+    <Button @click="$emit('frame')" title="Export a frame" aria-label="Export a frame" size="small" borderless>
+      <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 8h8v8H8z"/>
+      </svg>
+    </Button>
     <!-- Export -->
     <Button @click="$emit('export')" title="Export as image" size="small" borderless>
       <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -80,7 +94,8 @@
 
 <script setup lang="ts">
 import type { CanvasNodeData } from '../../types/canvas';
-import { computed } from 'vue';
+import { computed,ref } from 'vue';
+import Modal from '../ui/Modal/Modal.vue';
 import Button from '../ui/Button.vue';
 import { useFeatureStore } from '../../store/featureStore';
 
@@ -99,6 +114,7 @@ const emit = defineEmits<{
   'pick-resource': [];
   'pick-image': [];
   'pick-infographic': [type: string];
+  'frame': [];
   'export': [];
 }>();
 
@@ -147,4 +163,13 @@ const infographicItems = computed(() => [
 const selectInfographicTool = (type: string) => {
   emit('pick-infographic', type);
 };
+const showInsert=ref(false),query=ref('');
+const choices=computed(()=>[
+    {label:'Document',run:()=>emit('pick-doc')},
+    {label:'Resource',run:()=>emit('pick-resource')},
+    {label:'Image',run:()=>emit('pick-image')},
+    {label:'Text',run:()=>selectTool('text')},
+    ...infographicItems.value.map(item=>({label:item.label,run:()=>selectInfographicTool(item.type)})),
+    ...flowShapes.map(s=>({label:s.title,run:()=>selectShapeTool(s.shape)})),
+].filter(item=>item.label.toLowerCase().includes(query.value.trim().toLowerCase())));
 </script>

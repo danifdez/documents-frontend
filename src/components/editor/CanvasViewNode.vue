@@ -113,7 +113,7 @@
                             :stroke="node.data?.strokeColor || '#94a3b8'" stroke-width="1.5" />
                         <text v-if="node.data?.label" :x="node.position.x + getNodeWidth(node) / 2"
                             :y="node.position.y + getNodeHeight(node) / 2" text-anchor="middle"
-                            dominant-baseline="central" class="text-[11px] fill-text-secondary"
+                            dominant-baseline="central" class="text-[11px] fill-slate-800"
                             style="pointer-events: none;">
                             {{ truncate(node.data.label, 20) }}
                         </text>
@@ -122,7 +122,7 @@
                     <!-- Text nodes -->
                     <template v-else-if="node.type === 'text'">
                         <rect :x="node.position.x" :y="node.position.y" :width="getNodeWidth(node)"
-                            :height="getNodeHeight(node)" rx="6" fill="white" stroke="#e2e8f0" stroke-width="1" />
+                            :height="getNodeHeight(node)" rx="6" class="fill-surface stroke-border" stroke-width="1" />
                         <text :x="node.position.x + 8" :y="node.position.y + 18"
                             class="text-[11px] fill-text-primary" style="pointer-events: none;">
                             {{ truncate(stripHtml(node.data?.text || ''), 25) }}
@@ -146,7 +146,7 @@
                     <!-- Card nodes -->
                     <template v-else-if="node.type === 'card'">
                         <rect :x="node.position.x" :y="node.position.y" :width="getNodeWidth(node)"
-                            :height="getNodeHeight(node)" rx="8" fill="white" stroke="#e2e8f0" stroke-width="1" />
+                            :height="getNodeHeight(node)" rx="8" class="fill-surface stroke-border" stroke-width="1" />
                         <rect :x="node.position.x" :y="node.position.y" :width="getNodeWidth(node)" height="4" rx="2"
                             :fill="node.data?.accent || '#6366f1'" />
                         <text :x="node.position.x + 10" :y="node.position.y + 22"
@@ -171,10 +171,15 @@
                         </text>
                     </template>
 
+                    <image v-else-if="node.type === 'image' && localImage(node.data.src)"
+                        :x="node.position.x" :y="node.position.y" :width="getNodeWidth(node)"
+                        :height="getNodeHeight(node)" :href="node.data.src" preserveAspectRatio="xMidYMid meet">
+                        <title>{{ node.data.alt || node.data.caption || 'Image' }}</title>
+                    </image>
                     <!-- Generic fallback -->
                     <template v-else>
                         <rect :x="node.position.x" :y="node.position.y" :width="getNodeWidth(node)"
-                            :height="getNodeHeight(node)" rx="6" fill="white" stroke="#e2e8f0" stroke-width="1" />
+                            :height="getNodeHeight(node)" rx="6" class="fill-surface stroke-border" stroke-width="1" />
                         <text :x="node.position.x + getNodeWidth(node) / 2"
                             :y="node.position.y + getNodeHeight(node) / 2" text-anchor="middle"
                             dominant-baseline="central" class="text-[10px] fill-text-muted"
@@ -204,6 +209,7 @@
 <script setup lang="ts">
 import { getResponseError } from '../../utils/errorDetails';
 import { ref, computed, onMounted } from 'vue';
+import { getApiBaseUrl } from '../../services/apiBase';
 import { useCanvas } from '../../services/canvas/useCanvas';
 import type { CanvasData, CanvasNode, CanvasEdge } from '../../types/canvas';
 import { usePanZoom, type PanDrag } from '../../composables/usePanZoom';
@@ -233,8 +239,20 @@ const { zoom, panX, panY, zoomLabel, zoomIn, zoomOut, resetView, onWheel, startP
     onViewChange: (state) => props.onViewChange?.(state),
 });
 
-const getNodeWidth = (node: CanvasNode) => node.style?.width || 150;
-const getNodeHeight = (node: CanvasNode) => node.style?.height || 60;
+function localImage(src?: string) {
+    if (!src) return false;
+    if (/^data:image\/(png|jpeg|webp|gif|avif);base64,/i.test(src)) return true;
+    const base = getApiBaseUrl();
+    const relative = base && src.startsWith(base + '/') ? src.slice(base.length) : src;
+    return /^\/resources\/\d+\/view$/.test(relative);
+}
+
+function dimension(value: unknown, fallback: number) {
+    const size = Number.parseFloat(String(value));
+    return Number.isFinite(size) && size > 0 ? size : fallback;
+}
+const getNodeWidth = (node: CanvasNode) => dimension(node.style?.width, 150);
+const getNodeHeight = (node: CanvasNode) => dimension(node.style?.height, 60);
 
 const getNodeCenter = (nodeId: string) => {
     const node = canvasData.value?.nodes.find(n => n.id === nodeId);

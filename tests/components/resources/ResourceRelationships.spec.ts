@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ExtractRelationships from '@/components/relationships/ExtractRelationships.vue';
 import ResourceRelationships from '@/components/resources/ResourceRelationships.vue';
 import type { Relationship, RelationshipEntity } from '@/services/relationships/useRelationships';
 
 const { api, subscribe, unsubscribe } = vi.hoisted(() => ({
-  api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() }, subscribe: vi.fn(), unsubscribe: vi.fn(),
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }, subscribe: vi.fn(), unsubscribe: vi.fn(),
 }));
 vi.mock('@/services/api', () => ({ default: api }));
 vi.mock('@/services/notifications/executionPublication', () => ({ subscribeExecutionPublication: subscribe }));
@@ -76,11 +77,41 @@ describe('relationships in a resource', () => {
     expect(unresolved.getByText('0%')).toBeTruthy();
   });
 
+  it('cancels before replacing manual links and retries only a rejected source', async () => {
+    const props = {
+      resources: [7, 8].map(id => ({ id, name: 'Source ' + id })),
+      relationships: [{ ...relationships[0], resource_id: 7 }],
+    };
+    const dialog = render(ExtractRelationships, { props });
+    expect(screen.getByText('1 visible links')).toBeTruthy();
+    await fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    await fireEvent.click(button('Cancel'));
+    expect(dialog.emitted('close')).toHaveLength(1);
+    expect(api.post).not.toHaveBeenCalled();
+    dialog.unmount();
+    render(ExtractRelationships, { props });
+    for (const input of screen.getAllByRole('checkbox')) await fireEvent.click(input);
+    api.post.mockResolvedValueOnce({ data: { executionId: 'first' } })
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValueOnce({ data: { executionId: 'second' } });
+    await fireEvent.click(button('Extract from selection'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByRole('button', { name: 'Done' });
+    expect(api.post.mock.calls.map(([url]) => url)).toEqual(
+      [7, 8, 8].map(id => '/relationships/resource/' + id + '/extract'),
+    );
+    expect(props.relationships).toHaveLength(1);
+  });
+
   it('waits for extraction completion for this resource before reloading its relationships', async () => {
     current = [];
     render(ResourceRelationships, { props: { resourceId } });
     await screen.findByText('No relationships found');
     await fireEvent.click(await screen.findByRole('button', { name: 'Extract Relationships' }));
+    expect(api.post).not.toHaveBeenCalled();
+    api.post.mockResolvedValueOnce({ data: { executionId: 'job-7' } });
+    await fireEvent.click(button('Extract from selection'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
     expect(subscribe).toHaveBeenCalledWith('relationshipExtractionComplete', expect.any(Function));
     expect(api.post).toHaveBeenCalledExactlyOnceWith('/relationships/resource/7/extract');
     complete({ resourceId: 8 });
@@ -90,6 +121,7 @@ describe('relationships in a resource', () => {
     complete({ resourceId });
     await waitFor(() => expect(context.fillText).toHaveBeenCalledWith('worked with', expect.any(Number), expect.any(Number)));
     expect(api.get).toHaveBeenCalledTimes(2);
+    cleanup();
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
@@ -116,6 +148,23 @@ describe('relationships in a resource', () => {
     expect(await screen.findByRole('row', { name: /Ada visited Reading room 100%/ })).toBeTruthy();
   });
 
+  it('retains the original endpoints on a failed edit and allows retrying', async () => {
+    await openGraph();
+    await fireEvent.click(button('Table'));
+    const row = within(screen.getByRole('row', {name:/Ada worked_with/}));
+    await fireEvent.click(row.getByRole('button',{name:'Edit'}));
+    await fireEvent.update(screen.getByLabelText('Predicate'), ' visited ');
+    api.put.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({data:{}});
+    await fireEvent.click(button('Save changes'));
+    await screen.findByRole('alert');
+    await fireEvent.click(button('Save changes'));
+    await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.put).toHaveBeenCalledTimes(2);
+    expect(api.put).toHaveBeenLastCalledWith('/relationships', {
+      subjectId:11,objectId:12,predicate:'worked_with',newPredicate:'visited',resourceId:7,
+    });
+  });
+
   it('removes only the chosen relationship and keeps other predicates in the table', async () => {
     await openGraph();
     await fireEvent.click(button('Table'));
@@ -125,6 +174,8 @@ describe('relationships in a resource', () => {
       return { data: {} };
     });
     await fireEvent.click(row.getByRole('button', { name: 'Delete' }));
+    expect(api.delete).not.toHaveBeenCalled();
+    await fireEvent.click(button('Delete relationship'));
     expect(api.delete).toHaveBeenCalledExactlyOnceWith('/relationships', {
       data: { subjectId: 11, objectId: 12, predicate: 'worked_with', resourceId: 7 },
     });

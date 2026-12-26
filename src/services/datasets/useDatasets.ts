@@ -52,6 +52,7 @@ export interface Dataset {
 }
 
 export interface CellAnchor {
+    table?:number;row?:number;column?:number;
     sourceResourceId: number;
     page: number | null;
     quote: string;
@@ -59,6 +60,7 @@ export interface CellAnchor {
     model: string;
     promptVersion: string;
     editedByUser: boolean;
+    proposal?: { id: string; value: unknown; anchor: Omit<CellAnchor, 'proposal'> | null };
 }
 
 export type ExtractionStatus = 'pending' | 'in_progress' | 'extracted' | 'failed';
@@ -74,7 +76,7 @@ export interface DatasetRecord {
     updatedAt: string;
 }
 
-export type DatasetLinkValues = Record<string, DatasetRecord['data']>;
+export type DatasetLinkValues = Record<string, DatasetRecord['data'] | null>;
 
 export interface DatasetRelation {
     id: number;
@@ -214,6 +216,7 @@ export interface PivotTableData extends DatasetTableData {
 }
 
 export interface StatsResult {
+    nonNullCount?: number;
     error?: string;
     operation?: string;
     chartType?: DatasetChartType;
@@ -331,6 +334,12 @@ export const useDatasets = () => {
         return response.data;
     };
 
+    const reviewCell = (datasetId: number, recordId: number, field: string, proposalId: string, accept: boolean) =>
+        captureError('Failed to review cell', async () => (await apiClient.post(
+            `/datasets/${datasetId}/records/${recordId}/cells/${encodeURIComponent(field)}/review`,
+            { proposalId, accept },
+        )).data);
+
     const reExtractCell = (
         datasetId: number,
         recordId: number,
@@ -420,7 +429,7 @@ export const useDatasets = () => {
         });
 
     const createFromTable = (data: {
-        name: string; headers: string[]; rows: string[][]; projectId?: number;
+        name: string; headers: string[]; rows: string[][]; source?:{resourceId:number;tables:number[]}; projectId?: number; types?: DatasetField['type'][];
     }): Promise<ImportFromFileResult> =>
         withLoading('Failed to create dataset from table', async () => (await apiClient.post('/datasets/from-table', data)).data);
 
@@ -491,6 +500,7 @@ export const useDatasets = () => {
         extractAll,
         reExtractRow,
         reExtractCell,
+        reviewCell,
         proposeColumns,
         getProposeColumnsResult,
         requestStats,

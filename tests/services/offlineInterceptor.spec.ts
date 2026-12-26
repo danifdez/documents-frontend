@@ -102,6 +102,16 @@ describe.each(['already offline', 'network failure'] as const)(
       expect(onResponse).toHaveBeenCalledOnce();
     });
 
+    it('rejects a failed archive request instead of downloading a synthetic success', async () => {
+      await expect(client.post('/export', {projectIds:[1]}, {responseType:'blob'})).rejects.toBeDefined();
+      expect(mocks.addPendingChange).not.toHaveBeenCalled();
+    });
+
+    it('rejects a failed provider sync without queuing a duplicate job', async () => {
+      await expect(client.post('/data-sources/5/sync')).rejects.toBeDefined();
+      expect(mocks.addPendingChange).not.toHaveBeenCalled();
+    });
+
     it('retains the branch-specific response for unknown URLs', async () => {
       const response = client.patch('/unknown/42', {});
 

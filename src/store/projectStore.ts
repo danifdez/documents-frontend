@@ -9,6 +9,7 @@ export const useProjectStore = defineStore('project', () => {
     const error = ref<string | null>(null);
     const loading = ref<boolean>(false);
 
+    let request = 0;
     const setCurrentProject = (project: Project | null) => {
         if (project) {
             if (!project.id) {
@@ -22,6 +23,8 @@ export const useProjectStore = defineStore('project', () => {
             }
         }
 
+        ++request;
+        loading.value = false;
         currentProject.value = project;
     };
 
@@ -35,12 +38,15 @@ export const useProjectStore = defineStore('project', () => {
             return;
         }
 
+        const generation = ++request;
+        currentProject.value = null;
         loading.value = true;
         error.value = null;
 
         try {
             const response = await apiClient.get(`/projects/${id}`);
 
+            if (generation !== request) return;
             if (!response.data) {
                 throw new Error('No project data received from API');
             }
@@ -52,15 +58,16 @@ export const useProjectStore = defineStore('project', () => {
             currentProject.value = response.data;
 
         } catch (err: unknown) {
+            if (generation !== request) return;
             error.value = getErrorMessage(err) || 'Failed to load project';
             currentProject.value = null;
         } finally {
-            loading.value = false;
+            if (generation === request) loading.value = false;
         }
     };
 
     const clearCurrentProject = () => {
-        currentProject.value = null;
+        setCurrentProject(null);
     };
 
     return {

@@ -45,6 +45,8 @@ export const useAssistantStore = defineStore('assistant', () => {
         activeHasMore: chat.activeHasMore,
         activeLoadingOlder: chat.activeLoadingOlder,
         isActivePending: chat.isActivePending,
+        isActiveStopping: chat.isActiveStopping,
+        activeOutcome: chat.activeOutcome,
         activeExecutionProgress: chat.activeExecutionProgress,
         activeConfirmations: chat.activeConfirmations,
         load: chat.load,

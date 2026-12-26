@@ -2,10 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CommentSidebar from '@/components/comments/CommentSidebar.vue';
 
-const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
+const { api } = vi.hoisted(() => ({ api: { post: vi.fn(), get: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 vi.mock('@/services/api', () => ({ default: api }));
 
-const first = { id: '9', content: 'Check the original annual report before publishing the revised figures', createdAt: '2026-01-01T12:00:00Z' };
+const first = {
+  id: '9',
+  content: 'Check the original annual report before publishing the revised figures',
+  createdAt: '2026-01-01T12:00:00Z',
+};
 const newer = { id: '10', content: 'Add the inventory number', createdAt: '2026-01-08T13:00:00Z' };
 const rowFor = (text: string) => screen.getByText(text).closest<HTMLElement>('[id^="comment-"]')!;
 
@@ -26,11 +30,34 @@ afterEach(() => {
 });
 
 describe('document and resource comment lists', () => {
+  it('retains failed replies and filters the whole discussion on resolution', async () => {
+    render(CommentSidebar, { props: { docId: '7' } });
+    const row = rowFor(await screen.findByText(first.content).then((el) => el.textContent!));
+    await fireEvent.click(within(row).getByText('Reply'));
+    await fireEvent.update(screen.getByLabelText('Reply'), 'Evidence attached');
+    api.post
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: { id: '12', parentId: '9', content: 'Evidence attached' } });
+    await fireEvent.click(screen.getByText('Send reply'));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    await fireEvent.click(screen.getByText('Send reply'));
+    await waitFor(() => expect(document.getElementById('comment-12')).toBeTruthy());
+    api.post.mockResolvedValueOnce({ data: { resolvedAt: '2026-03-01' } });
+    await fireEvent.click(within(row).getByText('Resolve'));
+    await waitFor(() => expect(screen.queryByText('Evidence attached')).toBeNull());
+    await fireEvent.click(screen.getByText('Resolved'));
+    expect(screen.getByText('Evidence attached')).toBeTruthy();
+    expect(screen.getByText('Reopen')).toBeTruthy();
+  });
+
   it('orders comments by creation date and highlights the selected comment temporarily', async () => {
     const onClick = vi.fn();
     const { container } = render(CommentSidebar, { props: { docId: '7', 'onComment-clicked': onClick } });
     await screen.findByText(first.content);
-    expect([...container.querySelectorAll('[id^="comment-"]')].map(({ id }) => id)).toEqual(['comment-9', 'comment-10']);
+    expect([...container.querySelectorAll('[id^="comment-"]')].map(({ id }) => id)).toEqual([
+      'comment-9',
+      'comment-10',
+    ]);
     expect(api.get).toHaveBeenCalledExactlyOnceWith('/comments/doc/7');
     const olderRow = rowFor(first.content);
     const scroll = vi.spyOn(olderRow, 'scrollIntoView');
@@ -60,7 +87,9 @@ describe('document and resource comment lists', () => {
     render(CommentSidebar, { props: { docId: '7', 'onComment-updated': updated } });
     await screen.findByText(first.content);
     await fireEvent.click(within(rowFor(first.content)).getByTitle('Edit'));
-    expect((screen.getByRole('textbox', { name: 'Edit comment' }) as HTMLTextAreaElement).value).toBe(first.content);
+    expect((screen.getByRole('textbox', { name: 'Edit comment' }) as HTMLTextAreaElement).value).toBe(
+      first.content,
+    );
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.patch).not.toHaveBeenCalled();
 
@@ -79,7 +108,11 @@ describe('document and resource comment lists', () => {
     await screen.findByText(first.content);
     const openDelete = () => fireEvent.click(within(rowFor(first.content)).getByTitle('Delete'));
 
-    const confirm = () => within(screen.getByRole('heading', { name: 'Delete Comment' }).parentElement!.parentElement!).getByRole('button', { name: 'Delete' });
+    const confirm = () =>
+      within(screen.getByRole('heading', { name: 'Delete Comment' }).parentElement!.parentElement!).getByRole(
+        'button',
+        { name: 'Delete' },
+      );
     await openDelete();
     expect(screen.getByText(/"Check the original annual repo\.\.\."/)).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

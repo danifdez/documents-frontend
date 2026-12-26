@@ -9,13 +9,16 @@
             @convert-table-to-dataset="handleConvertTableToDataset"
             @add-reading-point="handleAddReadingPoint"
             @add-section-point="handleAddSectionPoint"
-            @marker-applied="emit('marker-applied')" />
+            @marker-applied="emit('marker-applied')">
+            <template #actions><slot name="actions" /></template>
+        </EditorToolbar>
         <div class="editor-scroll-wrapper">
-            <div class="flex-1 p-4 border border-border rounded-lg overflow-auto bg-surface-elevated min-h-[300px] outline-none font-sans leading-relaxed editor-content"
+            <div class="flex-1 py-5 px-6 overflow-auto bg-surface-elevated min-h-[300px] outline-none font-sans leading-relaxed editor-content"
                 ref="editorScrollRef"
                 spellcheck="false" autocorrect="off" autocomplete="off" data-gramm="false" data-enable-grammarly="false"
                 data-lt-tmp-id="false" data-lt-active="false" data-lt-autocomplete="off" data-lt-spellcheck="false">
-                <div class="editor-with-gutter" ref="editorWithGutterRef">
+                <div v-if="$slots.title" class="mx-auto max-w-[1020px] pr-8"><slot name="title" /></div>
+                <div class="editor-with-gutter mx-auto max-w-[1020px]" ref="editorWithGutterRef">
                     <div class="editor-main">
                         <template v-if="editor">
                             <editor-content :style="cssVars" :editor="editor" />
@@ -61,7 +64,9 @@ import type { Editor as CoreEditor } from '@tiptap/core';
 import type { DatasetField } from '../../services/datasets/useDatasets';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { ReadingPoint } from '../../services/readingPoints/useReadingPoints';
+import { sessionKey, usePane } from '../../composables/useWorkbench';
 import { shallowRef, ref, onMounted, onBeforeUnmount, watch, computed, nextTick, type PropType } from 'vue';
+import { registerReferenceEditor } from '../knowledge/selectionReference';
 import { Editor, EditorContent } from '@tiptap/vue-3';
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { Plugin } from 'prosemirror-state';
@@ -125,6 +130,7 @@ const props = defineProps({
         type: Boolean,
         default: false
     },
+    resumeId: String,
     context: {
         type: String,
         default: 'document' // 'document' or 'resource'
@@ -180,7 +186,9 @@ const showReadingPoints = props.context !== 'summary' && props.context !== 'know
 
 const handleAddReadingPoint = () => readingPointsLayerRef.value?.saveReadingAt(-1, -1);
 const handleAddSectionPoint = () => readingPointsLayerRef.value?.saveSectionAt(-1, -1);
+const pane=usePane();
 const onReadingPointKeydown = (event: KeyboardEvent) => {
+    if(pane && !pane.active())return;
     if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return;
     const key = event.key.toLowerCase();
     if (key === 'm') {
@@ -198,6 +206,14 @@ const showDatasetChartModal = ref(false);
 const showCanvasViewModal = ref(false);
 const showTimelineViewModal = ref(false);
 const showTableToDatasetModal = ref(false);
+watch(showTableToDatasetModal, async (open) => {
+    if (open) return;
+    await nextTick();
+    const current = editor.value;
+    if (current && !current.isDestroyed && current.view.dom.getClientRects().length) {
+        current.commands.focus(null, { scrollIntoView: false });
+    }
+});
 const parsedTableData = ref<ParsedTable | null>(null);
 const { entries: bibliographyEntries, loadByProject, loadGlobal } = useBibliography();
 let currentDecorations = DecorationSet.empty
@@ -599,7 +615,7 @@ onMounted(async () => {
             }),
         ],
         content: props.content || '<p></p>',
-        autofocus: true,
+        autofocus: !pane,
         editable: true,
         editorProps: {
             transformPastedHTML: normalizeTableWidths,
@@ -613,6 +629,7 @@ onMounted(async () => {
     });
 
     if (editor.value) {
+        registerReferenceEditor(editor.value);
         editor.value.registerPlugin(createSearchDecorationPlugin(() => currentDecorations))
     }
 
@@ -624,6 +641,9 @@ onMounted(async () => {
     }
     loadAndApplySettings();
 
+    if(pane && props.resumeId && editor.value && editorScrollRef.value && !editor.value.isDestroyed){
+        trackPosition(editor.value,editorScrollRef.value,sessionKey()+'-doc-'+props.resumeId);
+    }
     // Initial marker gutter update
     nextTick(() => updateMarkerPositions());
 
@@ -633,7 +653,56 @@ onMounted(async () => {
     }
 });
 
+let releasePosition: (()=>void)|undefined;
+function trackPosition(instance:Editor,element:HTMLElement,key:string){
+    let timer:ReturnType<typeof setTimeout>;
+    let observer:ResizeObserver|undefined;
+    let dirty=false;
+    const save=()=>{
+        clearTimeout(timer);
+        if(!dirty||instance.isDestroyed)return;
+        const {from,to}=instance.state.selection;
+        try{
+            localStorage.setItem(key,JSON.stringify({from,to,top:element.scrollTop,size:instance.state.doc.content.size}));
+            dirty=false;
+        }catch{/* Positions are optional. */}
+    };
+    const schedule=()=>{
+        if(!element.clientHeight)return;
+        dirty=true;
+        clearTimeout(timer);timer=setTimeout(save,250);
+    };
+    function restore(){
+        if(!element.clientHeight||instance.isDestroyed)return;
+        observer?.disconnect();
+        if(!route.query.evidence && !instance.isFocused){
+            try{
+                const pos=JSON.parse(localStorage.getItem(key)||'null');
+                if(pos && pos.size===instance.state.doc.content.size && Number.isInteger(pos.from)
+                    && Number.isInteger(pos.to) && pos.from>=1 && pos.to>=pos.from && pos.to<=pos.size){
+                    instance.commands.setTextSelection({from:pos.from,to:pos.to});
+                    if(Number.isFinite(pos.top))element.scrollTop=pos.top;
+                }
+            }catch{/* Use the default caret for an unreadable position. */}
+        }
+        element.addEventListener('scroll',schedule,{passive:true});
+        instance.on('selectionUpdate',schedule);
+        window.addEventListener('pagehide',save);
+    }
+    if(element.clientHeight)restore();
+    else if(typeof ResizeObserver!=='undefined'){
+        observer=new ResizeObserver(restore);
+        observer.observe(element);
+    }
+    releasePosition=()=>{
+        observer?.disconnect();save();
+        element.removeEventListener('scroll',schedule);
+        instance.off('selectionUpdate',schedule);
+        window.removeEventListener('pagehide',save);
+    };
+}
 onBeforeUnmount(() => {
+    releasePosition?.();
     isMounted.value = false;
     window.removeEventListener('keydown', onReadingPointKeydown);
     if (editorScrollRef.value) {
@@ -646,7 +715,7 @@ onBeforeUnmount(() => {
 
 watch(() => props.content, (newContent) => {
     if (editor.value && newContent !== editor.value.getHTML()) {
-        editor.value.commands.setContent(newContent || '<p></p>');
+        editor.value.commands.setContent(newContent || '<p></p>',{emitUpdate:false});
         nextTick(() => updateMarkerPositions());
     }
 }, { deep: true });
@@ -1036,6 +1105,7 @@ const scrollToPosition = (position: number) => {
     font-family: var(--font-family);
 }
 
+:deep(.ProseMirror :is(h1,h2,h3)) { font-weight: 650; letter-spacing: -.025em; }
 :deep(.ProseMirror h1) {
     font-size: calc(var(--font-size-p) * 2.2px);
     margin-bottom: calc(var(--paragraph-spacing) * 1em);
@@ -1043,14 +1113,14 @@ const scrollToPosition = (position: number) => {
 }
 
 :deep(.ProseMirror h2) {
-    font-size: calc(var(--font-size-p) * 1.8px);
+    font-size: calc(var(--font-size-p) * 1.45px);
     margin-bottom: calc(var(--paragraph-spacing) * 0.4em);
     margin-top: calc(var(--paragraph-spacing) * 0.1em);
 }
 
 :deep(.ProseMirror h3) {
-    font-size: calc(var(--font-size-p) * 1.5px);
-    margin-bottom: calc(var(--paragraph-spacing) * 0.8em);
+    font-size: calc(var(--font-size-p) * 1.25px);
+    margin-bottom: calc(var(--paragraph-spacing) * 0.35em);
     margin-top: calc(var(--paragraph-spacing) * 0.1em);
 }
 
@@ -1092,6 +1162,8 @@ const scrollToPosition = (position: number) => {
     margin: 1rem 0;
 }
 
+:deep(.editor-content :is(td,th):has(.ProseMirror-trailingBreak:only-child)) { min-width: 3em; }
+:deep(.editor-content :is(td,th) p:last-child) { margin-bottom: 0; }
 :deep(.editor-content th) {
     background-color: var(--color-surface-hover);
     font-weight: 600;

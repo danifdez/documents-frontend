@@ -14,6 +14,7 @@ export interface Relationship {
     predicate: string;
     confidence: number;
     resource_id?: number;
+    page?: number;
 }
 
 export interface RelationshipData {
@@ -81,33 +82,10 @@ export function useRelationships() {
         return _modify('/relationships', 'delete', { data: dto });
     };
 
-    const extractRelationships = (resourceId: number): Promise<void> => {
-        isLoading.value = true;
-        error.value = null;
-
-        return new Promise<void>((resolve) => {
-            const onComplete = (responseData: { resourceId?: number }) => {
-                if (responseData.resourceId === resourceId) {
-                    unsubscribe();
-                    isLoading.value = false;
-                    resolve();
-                }
-            };
-            let unsubscribe: () => void = () => undefined;
-            unsubscribe = subscribeExecutionPublication(
-                'relationshipExtractionComplete',
-                onComplete,
-            );
-
-            apiClient.post(`/relationships/resource/${resourceId}/extract`)
-                .catch((err: unknown) => {
-                    unsubscribe();
-                    error.value = errorMessage(err, 'Failed to extract relationships');
-                    isLoading.value = false;
-                    resolve();
-                });
+    const onExtractionComplete = (refresh: (resourceId: number) => void) =>
+        subscribeExecutionPublication('relationshipExtractionComplete', ({ resourceId }) => {
+            if (typeof resourceId === 'number') refresh(resourceId);
         });
-    };
 
     // These view helpers do not alter the relationship request state.
     const fetchProjectResources = (projectId: number): Promise<ProjectResource[]> => {
@@ -174,7 +152,7 @@ export function useRelationships() {
         createRelationship,
         updateRelationship,
         deleteRelationship,
-        extractRelationships,
+        onExtractionComplete,
         fetchProjectResources,
         fetchProjectName,
     };

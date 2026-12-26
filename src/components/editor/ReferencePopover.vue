@@ -15,7 +15,7 @@
                     <!-- Header -->
                     <div class="popover-header">
                         <span class="type-badge" :style="typeBadgeStyle">{{ typeLabel }}</span>
-                        <button class="close-btn" @click="showPopover = false">&times;</button>
+                        <button aria-label="Close reference" class="close-btn" @click="showPopover = false">&times;</button>
                     </div>
 
                     <!-- Loading -->
@@ -98,11 +98,12 @@
 
                     <!-- Not found -->
                     <div v-else-if="!isLoading" class="popover-empty">
-                        <p>Could not load information.</p>
+                        <p v-if="refType === 'bibliography'" role="status">Bibliography entry unavailable. The citation text is preserved.</p>
+                        <p v-else>Could not load information.</p>
                     </div>
 
                     <!-- Display mode config -->
-                    <div class="popover-config">
+                    <div v-if="refType !== 'bibliography' || bibEntry" class="popover-config">
                         <span class="config-label">Format:</span>
                         <div class="config-buttons">
                             <button v-for="mode in availableModes" :key="mode.value"
@@ -114,7 +115,7 @@
                     </div>
 
                     <!-- Citation style (bibliography only) -->
-                    <div v-if="refType === 'bibliography'" class="popover-config">
+                    <div v-if="refType === 'bibliography' && bibEntry" class="popover-config">
                         <span class="config-label">Style:</span>
                         <div class="config-buttons">
                             <button v-for="s in citeStyles" :key="s"
@@ -410,13 +411,14 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .ref-popover {
-    background: white;
-    border: 1px solid #e2e8f0;
+    background: var(--color-surface-elevated);
+    border: 1px solid var(--color-border);
     border-radius: 8px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
     width: 340px;
     max-width: 90vw;
-    overflow: hidden;
+    overflow: auto;
+    max-height: 75vh;
 }
 .popover-content { padding: 12px 14px; }
 .popover-header {
@@ -427,32 +429,32 @@ onBeforeUnmount(() => {
 }
 .close-btn {
     background: none; border: none; font-size: 18px;
-    color: #94a3b8; cursor: pointer; padding: 0 2px; line-height: 1;
+    color: var(--color-text-muted); cursor: pointer; padding: 0 2px; line-height: 1;
 }
-.close-btn:hover { color: #475569; }
+.close-btn:hover { color: var(--color-text-secondary); }
 .popover-title {
-    font-size: 13px; font-weight: 600; color: #1e293b;
+    font-size: 13px; font-weight: 600; color: var(--color-text-primary);
     margin: 0 0 4px; line-height: 1.3;
 }
 .popover-secondary {
-    font-size: 12px; color: #475569;
+    font-size: 12px; color: var(--color-text-secondary);
     margin: 0 0 6px; line-height: 1.3;
 }
 .popover-meta {
     display: flex; flex-wrap: wrap; gap: 4px 8px;
-    font-size: 11px; color: #64748b; margin-bottom: 4px;
+    font-size: 11px; color: var(--color-text-muted); margin-bottom: 4px;
 }
 .popover-meta span:not(:last-child)::after {
-    content: '·'; margin-left: 8px; color: #cbd5e1;
+    content: '·'; margin-left: 8px; color: var(--color-border);
 }
 .popover-link-text {
     font-size: 11px; margin: 4px 0 0; word-break: break-all;
 }
-.popover-link-text a { color: #2563eb; text-decoration: none; }
+.popover-link-text a { color: var(--color-accent-dark); text-decoration: none; }
 .popover-link-text a:hover { text-decoration: underline; }
 .popover-nav {
     display: inline-block; margin-top: 6px;
-    font-size: 12px; color: #3730a3; text-decoration: none; font-weight: 500;
+    font-size: 12px; color: var(--color-accent-dark); text-decoration: none; font-weight: 500;
 }
 .popover-nav:hover { text-decoration: underline; }
 .popover-nav-group {
@@ -463,25 +465,25 @@ onBeforeUnmount(() => {
     display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;
 }
 .popover-tag {
-    font-size: 10px; background: #f1f5f9; color: #475569;
+    font-size: 10px; background: var(--color-surface); color: var(--color-text-secondary);
     padding: 1px 6px; border-radius: 4px;
 }
-.popover-loading { font-size: 12px; color: #94a3b8; padding: 8px 0; }
-.popover-empty p { font-size: 12px; color: #94a3b8; margin: 0; }
+.popover-loading { font-size: 12px; color: var(--color-text-muted); padding: 8px 0; }
+.popover-empty p { font-size: 12px; color: var(--color-text-muted); margin: 0; }
 .popover-config {
     margin-top: 8px; padding-top: 8px;
-    border-top: 1px solid #e2e8f0;
+    border-top: 1px solid var(--color-border);
     display: flex; align-items: center; gap: 8px;
 }
-.config-label { font-size: 11px; color: #64748b; white-space: nowrap; }
+.config-label { font-size: 11px; color: var(--color-text-muted); white-space: nowrap; }
 .config-buttons { display: flex; gap: 4px; flex-wrap: wrap; }
 .config-buttons button {
     font-size: 10px; padding: 2px 7px;
-    border: 1px solid #e2e8f0; border-radius: 4px;
-    background: white; color: #475569; cursor: pointer;
+    border: 1px solid var(--color-border); border-radius: 4px;
+    background: var(--color-surface-elevated); color: var(--color-text-secondary); cursor: pointer;
 }
-.config-buttons button:hover { background: #f8fafc; }
+.config-buttons button:hover { background: var(--color-surface-hover); }
 .config-buttons button.active {
-    background: #e0e7ff; color: #3730a3; border-color: #a5b4fc;
+    background: var(--color-accent-subtle); color: var(--color-accent-dark); border-color: var(--color-accent-light);
 }
 </style>

@@ -41,7 +41,7 @@ describe('Electron file actions', () => {
     ['/test/scan.unknown', 'application/octet-stream', null],
   ])('uploads the selected %s with its name, type and optional project', async (file, mimeType, project) => {
     const send = vi.spyOn(axios, 'post').mockResolvedValue({ data: { resourceId: 71 } });
-    const result = await handlers()[IpcChannels.document.upload](event, project, file);
+    const result = await handlers()[IpcChannels.document.upload](event, project, file, project ? '42' : undefined);
     expect(result).toEqual({ resourceId: 71 });
     expect(desktop.read).toHaveBeenCalledExactlyOnceWith(file);
     const [url, body, config] = send.mock.calls[0];
@@ -57,6 +57,8 @@ describe('Electron file actions', () => {
     });
     expect(encoded).toContain(`filename="${file.split('/').at(-1)}"`);
     expect(encoded).toContain(`Content-Type: ${mimeType}`);
+    if (project) expect(encoded).toContain('name="threadId"\r\n\r\n42');
+    else expect(encoded).not.toContain('name="threadId"');
     if (project) expect(encoded).toContain(`name="projectId"\r\n\r\n${project}`);
     else expect(encoded).not.toContain('name="projectId"');
   });

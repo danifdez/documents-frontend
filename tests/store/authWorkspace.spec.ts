@@ -38,6 +38,7 @@ function installBridge() {
     standaloneGetFeatures: vi.fn().mockResolvedValue({ timelines: false }),
     getSettings: vi.fn().mockResolvedValue({ disabledFeatures: ['datasets'] }),
     offlineGetManifest: vi.fn().mockResolvedValue({ keys: [], lastSync: null }),
+    offlineGetPendingChanges:vi.fn().mockResolvedValue([]),
     offlineCountPendingChanges: vi.fn().mockResolvedValue(0),
   };
   vi.stubGlobal('electronAPI', bridge);

@@ -260,7 +260,8 @@ describe('createChatStore durable final response', () => {
     expect(store.activeConfirmations.value).toEqual([]);
   });
 
-  it('cancels the exact pending execution and clears its local state', async () => {
+  it.each(['queued','cancelled'])('keeps cancellation pending until confirmed (%s)', async (status) => {
+    cancellationState.cancel.mockResolvedValue({status});
     const api = {
       list: vi
         .fn()
@@ -291,6 +292,13 @@ describe('createChatStore durable final response', () => {
     await store.cancelActiveExecution();
 
     expect(cancellationState.cancel).toHaveBeenCalledWith('execution-tree-1');
+    if(status==='queued'){
+      expect(store.isActivePending.value).toBe(true);
+      expect(store.isActiveStopping.value).toBe(true);
+      await store.cancelActiveExecution();
+      expect(cancellationState.cancel).toHaveBeenCalledTimes(1);
+      socketState.handlers.get('response')?.({ownerId:7,message:message(2,'assistant','Final')});
+    }else expect(store.activeOutcome.value).toContain('Cancelled');
     expect(store.isActivePending.value).toBe(false);
     expect(store.pendingExecutionByOwner.value[7]).toBeUndefined();
   });

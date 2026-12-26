@@ -1,11 +1,19 @@
 <template>
-  <div class="mb-2.5 flex flex-wrap items-center gap-1 bg-surface-elevated p-2 relative">
+  <div ref="toolbar" class="editor-tools flex flex-wrap items-center gap-1 bg-surface-elevated py-1 border-b border-border min-h-11 relative" @keydown.esc="dismiss">
+    <select v-if="pane" aria-label="Paragraph style"
+      class="block-style bg-surface-elevated text-sm rounded-md px-2 py-1 border border-border"
+      :value="editor?.getAttributes('heading').level || 0"
+      @change="setBlockStyle">
+      <option value="0">Paragraph</option>
+      <option v-for="level in 3" :key="level" :value="level">Heading {{ level }}</option>
+    </select>
+    <div v-show="formatting || !pane" class="extra-tools">
     <!-- Text Color & BG Color (not in summary or knowledge mode) -->
     <template v-if="context !== 'summary' && context !== 'knowledge'">
       <div class="relative">
         <Button @click="toggleDropdown('textColor')" title="Text Color" size="small" borderless>
-          <span class="text-base font-bold" :style="{ color: currentTextColor || '#000' }">A</span>
-          <span class="block h-0.5 w-4 rounded" :style="{ background: currentTextColor || '#000' }"></span>
+          <span class="text-base font-bold" :style="{ color: currentTextColor || 'currentColor' }">A</span>
+          <span class="block h-0.5 w-4 rounded" :style="{ background: currentTextColor || 'currentColor' }"></span>
         </Button>
         <div v-if="activeDropdown === 'textColor'"
           class="absolute top-9 left-0 z-30 bg-surface-elevated border border-border rounded-lg shadow-lg p-2 w-40">
@@ -43,6 +51,7 @@
       <div class="h-6 w-px bg-border mx-0.5"></div>
     </template>
 
+    </div>
     <!-- Basic formatting: Bold, Italic, Underline, Strikethrough -->
     <Button @click="editor?.chain().focus().toggleBold().run()" title="Bold (Ctrl+B)" size="small"
       :active="editor?.isActive('bold')" borderless>
@@ -60,6 +69,7 @@
       :active="editor?.isActive('strike')" borderless>
       <s class="text-base font-semibold">S</s>
     </Button>
+    <div v-show="formatting || !pane" class="extra-tools">
     <!-- Inline Code (not summary) -->
     <Button v-if="context !== 'summary'" @click="editor?.chain().focus().toggleCode().run()"
       title="Inline Code (Ctrl+E)" size="small" :active="editor?.isActive('code')" borderless>
@@ -121,6 +131,7 @@
 
     <div class="h-6 w-px bg-border mx-0.5"></div>
 
+    </div>
     <!-- Lists & Quote -->
     <Button @click="editor?.chain().focus().toggleOrderedList().run()" title="Numbered List (Ctrl+Shift+7)"
       size="small" :active="editor?.isActive('orderedList')" borderless>
@@ -156,12 +167,24 @@
       </svg>
     </Button>
 
+    <Button v-if="pane" size="small" variant="secondary" :active="expanded" :aria-expanded="expanded"
+      @click="toggleInsert" title="Insert, format and annotate">+ Insert</Button>
+    <template v-if="pane && !expanded && editor?.isActive('table')">
+      <Button size="small" variant="secondary" title="Table options" @click="showTableTools">Table</Button>
+      <Button v-if="featureStore.isEnabled('datasets')" title="Convert Table to Dataset" borderless
+        size="small" @click="emit('convert-table-to-dataset')">Convert to dataset</Button>
+    </template>
+    <div v-show="expanded || !pane" ref="insertMenu" :class="pane ? 'insert-panel' : 'extra-tools'" @click="onInsertClick">
+    <input v-if="pane" ref="searchInput" type="search" aria-label="Search blocks" placeholder="Search blocks"
+      class="w-full border border-border rounded-md px-2 py-1 mb-1 text-sm bg-surface-elevated"
+      @input="filterBlocks" @keydown.enter.prevent="chooseFirst" />
+    <p v-if="noResults" class="py-2 text-sm text-text-muted">No matching blocks</p>
     <!-- Advanced features (not summary) -->
     <template v-if="context !== 'summary'">
       <!-- Code Block with language -->
       <div class="relative">
         <Button @click="handleCodeBlock" title="Code Block (Ctrl+Alt+C)" size="small"
-          :active="editor?.isActive('codeBlock')" borderless>
+          :active="editor?.isActive('codeBlock')" borderless><span v-if="pane" class="insert-name">Code Block</span>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
             <rect x="2" y="3" width="16" height="14" rx="2" stroke="currentColor" stroke-width="1.5" fill="none" />
             <path d="M7 7L4 10L7 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
@@ -186,7 +209,7 @@
       <!-- Link -->
       <div class="relative">
         <Button @click="toggleDropdown('link')" title="Insert/Edit Link (Ctrl+K)" size="small"
-          :active="editor?.isActive('link')" borderless>
+          :active="editor?.isActive('link')" borderless><span v-if="pane" class="insert-name">Insert/Edit Link</span>
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path d="M9 7H7C5.89543 7 5 7.89543 5 9V11C5 12.1046 5.89543 13 7 13H9" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" />
@@ -217,7 +240,7 @@
 
       <!-- Math -->
       <div class="relative">
-        <Button @click="toggleDropdown('math')" title="Math Formula (Ctrl+Shift+M)" size="small" borderless>
+        <Button @click="toggleDropdown('math')" title="Math Formula (Ctrl+Shift+M)" size="small" borderless><span v-if="pane" class="insert-name">Math Formula</span>
           <span class="text-sm font-serif italic font-bold">∑</span>
         </Button>
         <div v-if="activeDropdown === 'math'"
@@ -235,7 +258,7 @@
       </div>
 
       <!-- Image -->
-      <Button @click="insertImage" title="Insert Image (Ctrl+Shift+I)" size="small" borderless>
+      <Button @click="insertImage" title="Insert Image (Ctrl+Shift+I)" size="small" borderless><span v-if="pane" class="insert-name">Image</span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
           <rect x="2" y="3" width="16" height="14" rx="2" stroke="currentColor" stroke-width="1.5" fill="none" />
           <circle cx="7" cy="7.5" r="1.5" fill="currentColor" />
@@ -246,7 +269,7 @@
 
       <!-- Video -->
       <div class="relative">
-        <Button @click="toggleDropdown('video')" title="Insert Video (Ctrl+Shift+V)" size="small" borderless>
+        <Button @click="toggleDropdown('video')" title="Insert Video (Ctrl+Shift+V)" size="small" borderless><span v-if="pane" class="insert-name">Video</span>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
             <rect x="2" y="4" width="16" height="12" rx="2" stroke="currentColor" stroke-width="1.5" fill="none" />
             <path d="M8 7.5V12.5L13 10L8 7.5Z" fill="currentColor" />
@@ -267,7 +290,7 @@
 
       <!-- Table -->
       <div class="relative">
-        <Button @click="handleTableButton" title="Table" size="small" :active="editor?.isActive('table')" borderless>
+        <Button @click="handleTableButton" title="Table" size="small" :active="editor?.isActive('table')" borderless><span v-if="pane" class="insert-name">Table</span>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
             <rect x="3" y="4" width="14" height="12" rx="1" stroke="currentColor" stroke-width="2" />
             <rect x="3" y="7.5" width="14" height="1.5" fill="currentColor" />
@@ -304,7 +327,7 @@
 
       <!-- Convert Table to Dataset -->
       <Button v-if="featureStore.isEnabled('datasets') && editor?.isActive('table')" @click="emit('convert-table-to-dataset')"
-        title="Convert Table to Dataset" size="small" borderless>
+        title="Convert Table to Dataset" size="small" borderless><span v-if="pane" class="insert-name">Convert Table to Dataset</span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
           <ellipse cx="12" cy="5" rx="9" ry="3" />
@@ -315,48 +338,10 @@
 
     </template>
 
-    <!-- Marks (not summary, not knowledge) -->
-    <template v-if="context !== 'summary' && context !== 'knowledge'">
-      <div class="h-6 w-px bg-border mx-0.5"></div>
-      <Button v-for="type in markTypes" :key="type" @click="applyMark(type)"
-        :title="`${markConfig[type].label} Mark`" size="small" :active="activeMarkType === type" borderless>
-        <span class="text-sm">{{ markConfig[type].icon }}</span>
-      </Button>
-    </template>
-
-    <!-- Comments (document + resource) -->
-    <template v-if="context === 'document' || context === 'resource'">
-      <div class="h-6 w-px bg-border mx-0.5"></div>
-      <Button @click="handleAddComment" title="Add Comment (Ctrl+Alt+C)" size="small" borderless>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
-          <path
-            d="M17 4H3C2.44772 4 2 4.44772 2 5V15C2 15.5523 2.44772 16 3 16H6V18.5L10 16H17C17.5523 16 18 15.5523 18 15V5C18 4.44772 17.5523 4 17 4Z"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          <rect x="6" y="8" width="8" height="1.5" rx="0.75" fill="currentColor" />
-          <rect x="6" y="11.5" width="5" height="1.5" rx="0.75" fill="currentColor" />
-        </svg>
-      </Button>
-      <Button @click="emit('add-reading-point')" title="Save reading mark (Ctrl+Shift+M)" size="small" borderless>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 19.5A2.5 2.5 0 016.5 17H20" />
-          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z" />
-          <path d="M9 8h7" stroke="#8ab4f8" />
-        </svg>
-      </Button>
-      <Button @click="emit('add-section-point')" title="Save bookmark (Ctrl+Shift+K)" size="small" borderless>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z" />
-          <path d="M9 8h6" stroke="#49be8f" />
-        </svg>
-      </Button>
-    </template>
-
     <!-- References (document + knowledge) -->
     <template v-if="context === 'document' || context === 'knowledge'">
       <div v-if="context === 'knowledge'" class="h-6 w-px bg-border mx-0.5"></div>
-      <Button v-if="featureStore.isEnabled('bibliography')" @click="emit('add-reference')" title="Insert Reference" size="small" borderless>
+      <Button v-if="featureStore.isEnabled('bibliography')" @click="emit('add-reference')" title="Insert Reference" size="small" borderless><span v-if="pane" class="insert-name">Reference</span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
           <path d="M4 4H16C16.5523 4 17 4.44772 17 5V15C17 15.5523 16.5523 16 16 16H4C3.44772 16 3 15.5523 3 15V5C3 4.44772 3.44772 4 4 4Z" stroke="currentColor" stroke-width="1.5" fill="none" />
           <path d="M6 8L8 7V13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -368,7 +353,7 @@
 
     <!-- Dataset view (document-only) -->
     <template v-if="context === 'document'">
-      <Button v-if="featureStore.isEnabled('datasets')" @click="emit('add-dataset-view')" title="Insert Dataset View" size="small" borderless>
+      <Button v-if="featureStore.isEnabled('datasets')" @click="emit('add-dataset-view')" title="Insert Dataset View" size="small" borderless><span v-if="pane" class="insert-name">Dataset View</span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7" />
@@ -377,7 +362,7 @@
           <path d="M4 12c0 2.21 3.582 4 8 4s8-1.79 8-4" />
         </svg>
       </Button>
-      <Button v-if="featureStore.isEnabled('datasets')" @click="emit('add-dataset-chart')" title="Insert Dataset Chart" size="small" borderless>
+      <Button v-if="featureStore.isEnabled('datasets')" @click="emit('add-dataset-chart')" title="Insert Dataset Chart" size="small" borderless><span v-if="pane" class="insert-name">Dataset Chart</span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 4v16h16" />
@@ -386,7 +371,7 @@
           <path d="M16 16v-5" />
         </svg>
       </Button>
-      <Button v-if="featureStore.isEnabled('canvas')" @click="emit('add-canvas-view')" title="Insert Canvas" size="small" borderless>
+      <Button v-if="featureStore.isEnabled('canvas')" @click="emit('add-canvas-view')" title="Insert Canvas" size="small" borderless><span v-if="pane" class="insert-name">Canvas</span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -395,7 +380,7 @@
           <path d="M10.5 9.5L13.5 14" />
         </svg>
       </Button>
-      <Button v-if="featureStore.isEnabled('timelines')" @click="emit('add-timeline-view')" title="Insert Timeline" size="small" borderless>
+      <Button v-if="featureStore.isEnabled('timelines')" @click="emit('add-timeline-view')" title="Insert Timeline" size="small" borderless><span v-if="pane" class="insert-name">Timeline</span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -403,8 +388,49 @@
       </Button>
     </template>
 
+    <!-- Marks (not summary, not knowledge) -->
+    <template v-if="context !== 'summary' && context !== 'knowledge'">
+      <div class="h-6 w-px bg-border mx-0.5"></div>
+      <Button v-for="type in markTypes" :key="type" @click="applyMark(type)"
+        :title="`${markConfig[type].label} Mark`" size="small" :active="activeMarkType === type" borderless><span v-if="pane" class="insert-name">{{ markConfig[type].label }} mark</span>
+        <span class="text-sm">{{ markConfig[type].icon }}</span>
+      </Button>
+    </template>
+
+    <!-- Comments (document + resource) -->
+    <template v-if="context === 'document' || context === 'resource'">
+      <div class="h-6 w-px bg-border mx-0.5"></div>
+      <Button @click="handleAddComment" title="Add Comment (Ctrl+Alt+C)" size="small" borderless><span v-if="pane" class="insert-name">Add Comment</span>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
+          <path
+            d="M17 4H3C2.44772 4 2 4.44772 2 5V15C2 15.5523 2.44772 16 3 16H6V18.5L10 16H17C17.5523 16 18 15.5523 18 15V5C18 4.44772 17.5523 4 17 4Z"
+            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="6" y="8" width="8" height="1.5" rx="0.75" fill="currentColor" />
+          <rect x="6" y="11.5" width="5" height="1.5" rx="0.75" fill="currentColor" />
+        </svg>
+      </Button>
+      <Button @click="emit('add-reading-point')" title="Save reading mark (Ctrl+Shift+M)" size="small" borderless><span v-if="pane" class="insert-name">Save reading mark</span>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5A2.5 2.5 0 016.5 17H20" />
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z" />
+          <path d="M9 8h7" stroke="#8ab4f8" />
+        </svg>
+      </Button>
+      <Button @click="emit('add-section-point')" title="Save bookmark (Ctrl+Shift+K)" size="small" borderless><span v-if="pane" class="insert-name">Save bookmark</span>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z" />
+          <path d="M9 8h6" stroke="#49be8f" />
+        </svg>
+      </Button>
+    </template>
+
     <div class="h-6 w-px bg-border mx-0.5"></div>
 
+    </div>
+    <Button v-if="pane" size="small" borderless :active="formatting" :aria-expanded="formatting"
+      @click="formatting=!formatting;expanded=false" title="More formatting">Aa</Button>
     <!-- Undo/Redo (all contexts) -->
     <Button @click="editor?.chain().focus().undo().run()" title="Undo (Ctrl+Z)" size="small" borderless>
       <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -427,6 +453,7 @@
     <div class="ml-auto flex items-center">
       <span v-if="isSaving" class="ml-2 text-text-muted text-sm">Saving...</span>
       <span v-if="savedSuccessfully" class="ml-2 text-green-600 text-sm">Saved</span>
+      <slot name="actions" />
     </div>
   </div>
 </template>
@@ -437,6 +464,63 @@ import Button from '../ui/Button.vue';
 import { MARK_CONFIG, MARK_TYPE_LIST, type MarkType } from './extensions/markTypes';
 import { useFeatureStore } from '../../store/featureStore';
 
+import { usePane } from '../../composables/useWorkbench';
+const pane=usePane();
+const expanded=ref(false);
+const formatting = ref(false);
+const toolbar = ref<HTMLElement>();
+const insertMenu = ref<HTMLElement>();
+const searchInput = ref<HTMLInputElement>();
+const noResults = ref(false);
+function dismiss() {
+  expanded.value = false;
+  formatting.value = false;
+  closeDropdown();
+}
+function menuEntries() {
+  return Array.from(insertMenu.value?.querySelectorAll<HTMLButtonElement>(
+    ':scope > button[title], :scope > .relative > button[title]',
+  ) ?? []);
+}
+function filterBlocks() {
+  const filter = searchInput.value?.value.trim().toLowerCase() || '';
+  const items = menuEntries();
+  for (const item of items) {
+    item.hidden = !(item.title + ' ' + item.textContent).toLowerCase().includes(filter);
+  }
+  noResults.value = items.every(item => item.hidden);
+}
+function chooseFirst() {
+  menuEntries().find(item => !item.hidden && !item.disabled)?.click();
+}
+function showTableTools() {
+  toggleInsert();
+  if (searchInput.value) searchInput.value.value = 'Table';
+  filterBlocks();
+  activeDropdown.value = 'table';
+}
+function toggleInsert() {
+  closeDropdown();
+  formatting.value = false;
+  expanded.value = !expanded.value;
+  if (expanded.value && searchInput.value) {
+    searchInput.value.value = '';
+    filterBlocks();
+    if (insertMenu.value) insertMenu.value.scrollTop = 0;
+    void nextTick(() => searchInput.value?.focus());
+  }
+}
+function onInsertClick(event: MouseEvent) {
+  const button = (event.target as HTMLElement).closest('button');
+  if (!pane || !button || activeDropdown.value) return;
+  if (button.title !== 'Table') expanded.value = false;
+}
+function setBlockStyle(event: Event) {
+  const level = Number((event.target as HTMLSelectElement).value);
+  const chain = props.editor?.chain().focus();
+  if (level) chain?.setHeading({ level }).run();
+  else chain?.setParagraph().run();
+}
 const featureStore = useFeatureStore();
 
 const props = defineProps({
@@ -774,21 +858,19 @@ onMounted(() => {
     props.editor.on('selectionUpdate', updateStatus);
     updateStatus();
   }
-  document.addEventListener('click', handleClickOutside);
+  document.addEventListener('click', handleClickOutside, true);
 });
 
 onBeforeUnmount(() => {
   if (props.editor) {
     props.editor.off('selectionUpdate', updateStatus);
   }
-  document.removeEventListener('click', handleClickOutside);
+  document.removeEventListener('click', handleClickOutside, true);
 });
 
 const handleClickOutside = (e: MouseEvent) => {
   const target = e.target as HTMLElement;
-  if (!target.closest('.relative')) {
-    closeDropdown();
-  }
+  if (!toolbar.value?.contains(target)) dismiss();
 };
 
 defineExpose({ activeDropdown });
@@ -825,3 +907,30 @@ defineExpose({ activeDropdown });
 }
 </style>
 
+<style scoped>
+.extra-tools {display:contents}
+.insert-panel {
+  position: absolute;
+  z-index: 31;
+  top: 100%;
+  left: clamp(0px, 42%, calc(100% - 310px));
+  width: min(295px,100%);
+  padding: 8px;
+  max-height: min(560px,60vh);
+  overflow: auto;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 26px rgb(15 23 48 / 14%);
+}
+.insert-panel > .h-6 { width:100%; height:1px; margin:4px 0; }
+.insert-panel > .relative > .absolute {
+  position:static; width:100%; box-shadow:none; max-height:260px; overflow:auto;
+}
+.insert-panel :deep(button[title]) { display:flex; width:100%; justify-content:flex-start; gap:10px; }
+.insert-panel :deep(button[hidden]) { display:none; }
+.insert-name { order:1; font-size:14px; font-weight:500; }
+@container(max-width: 760px) { .block-style {display:none} }
+.editor-tools :deep(button[title]){min-width:32px;padding:4px 6px}
+.editor-tools {gap:2px;flex-shrink:0;}
+</style>

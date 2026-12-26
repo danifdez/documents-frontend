@@ -5,10 +5,12 @@ import { ref } from "vue";
 import apiClient from "../api";
 
 export interface Resource {
+    thread?: { id: number; name?: string } | null;
     id?: number;
     name?: string;
     title?: string | null;
     project?: { id: number; name: string } | null;
+    transcriptSegments?: Array<{start:number;end:number;text:string;correction?:string}> | null;
     content?: string | null;
     translatedContent?: string | null;
     mimeType?: string | null;

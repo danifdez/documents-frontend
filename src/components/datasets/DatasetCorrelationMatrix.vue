@@ -169,10 +169,10 @@
 <script setup lang="ts">
 import type { StatsResult, DatasetChart, DatasetField } from '../../services/datasets/useDatasets';
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
-import { Chart, registerables } from 'chart.js';
+import { Chart } from './chartTheme';
 import HelpTip from '../ui/HelpTip.vue';
 
-Chart.register(...registerables);
+
 
 const props = defineProps<{
     schema: DatasetField[];

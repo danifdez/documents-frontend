@@ -1,5 +1,5 @@
 import { forEachSequential } from '../utils/forEachSequential';
-import type { OfflineEntity } from '../types/offline';
+import type { OfflineEntity, OfflinePendingChange } from '../types/offline';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import apiClient from '../services/api';
@@ -13,13 +13,29 @@ import {
   getAllOfflineItemsByWorkspace,
   getAllPendingChanges,
   addPendingChange as dbAddPendingChange,
-  clearPendingChanges,
+  acknowledgeChanges,
   countPendingChanges,
   getOfflineItem,
   getManifest,
   updateManifest,
 } from '../services/offline/offlineDb';
 
+export interface SyncIssue {
+  type: string;
+  id: number;
+  local: unknown;
+  remote?: OfflineEntity;
+  timestamp: string;
+  method: string;
+}
+function issueFor(change: OfflinePendingChange): SyncIssue {
+  return {type:change.entityType,id:change.entityId,local:change.payload,remote:change.syncIssue?.remote,
+      timestamp:change.timestamp,method:change.method};
+}
+function matches(change:OfflinePendingChange,issue:SyncIssue){
+  return change.entityType===issue.type && change.entityId===issue.id && change.timestamp===issue.timestamp &&
+    change.method===issue.method && JSON.stringify(change.payload)===JSON.stringify(issue.local);
+}
 interface OfflineBundle {
   project?: OfflineEntity;
   resources?: OfflineEntity[];
@@ -83,6 +99,8 @@ export const useOfflineStore = defineStore('offline', () => {
   const isOnline = ref(true);
   const isSyncing = ref(false);
   const pendingChangeCount = ref(0);
+  const issues = ref<SyncIssue[]>([]);
+  const syncError = ref(false);
   const offlineItemKeys = ref<Set<string>>(new Set());
   const lastSyncTimestamp = ref<string | null>(null);
   const initialized = ref(false);
@@ -158,6 +176,8 @@ export const useOfflineStore = defineStore('offline', () => {
     offlineItemKeys.value = new Set();
     lastSyncTimestamp.value = null;
     pendingChangeCount.value = 0;
+    syncError.value=false;
+    issues.value=[];
   }
 
   async function loadOfflineState() {
@@ -165,7 +185,9 @@ export const useOfflineStore = defineStore('offline', () => {
     if (loadedWorkspaceId !== wsId) clearOfflineState();
     const request = ++offlineStateRequest;
     const [manifest, count] = await Promise.all([getManifest(wsId), countPendingChanges(wsId)]);
+    const pending=count?await getAllPendingChanges(wsId):[];
     if (request !== offlineStateRequest || wsId !== getActiveWorkspaceId()) return;
+    issues.value=pending.filter(c=>c.syncIssue).map(issueFor);
     offlineItemKeys.value = new Set(manifest.keys);
     lastSyncTimestamp.value = manifest.lastSync;
     pendingChangeCount.value = count;
@@ -177,19 +199,25 @@ export const useOfflineStore = defineStore('offline', () => {
     return offlineItemKeys.value.has(`${type}:${id}`);
   }
 
+  async function pendingKeys(wsId: string){
+    return new Set((await getAllPendingChanges(wsId)).map(c=>c.entityType+':'+c.entityId));
+  }
+
   async function makeAvailableOffline(type: 'resource' | 'thread' | 'project', id: number) {
     const wsId = getActiveWorkspaceId();
     const keys = offlineItemKeys.value;
     const { data: bundle } = await apiClient.get<OfflineBundle>(`/offline/bundle/${type}/${id}`);
     const now = new Date().toISOString();
 
-    // Store project from bundle
-    if (bundle.project) {
+    const pending = await pendingKeys(wsId);
+    // Refresh only entries without local work in progress.
+    if (bundle.project && !pending.has('project:'+bundle.project.id)) {
       await putOfflineItem(wsId, 'project', bundle.project.id, bundle.project, now, type, id);
       keys.add(`project:${bundle.project.id}`);
     }
 
     await forEachSequential(bundleItems(bundle), async ({ type: entityType, item }) => {
+      if (pending.has(entityType+':'+item.id)) return;
       await putOfflineItem(wsId, entityType, item.id, item, now, type, id);
       if (manifestTypes.has(entityType)) keys.add(`${entityType}:${item.id}`);
     });
@@ -232,6 +260,10 @@ export const useOfflineStore = defineStore('offline', () => {
     // Find and remove all child items that were saved with this parent
     const allItems = await getAllOfflineItemsByWorkspace(wsId);
     const children = allItems.filter(item => item.parentType === type && item.parentId === id);
+    const pending=await pendingKeys(wsId);
+    if(pending.has(type+':'+id) || children.some(child=>pending.has(child.entityType+':'+child.entityId))){
+      throw new Error('Sync pending edits before removing this offline copy.');
+    }
     await forEachSequential(children, async (item) => {
       await deleteOfflineItem(wsId, item.entityType, item.entityId);
       keys.delete(`${item.entityType}:${item.entityId}`);
@@ -264,8 +296,11 @@ export const useOfflineStore = defineStore('offline', () => {
     }
   }
 
-  async function pushPendingChanges(wsId: string): Promise<void> {
-    const pending = await getAllPendingChanges(wsId);
+  async function pushPendingChanges(wsId:string,only?:SyncIssue):Promise<void> {
+    const queue=await getAllPendingChanges(wsId);
+    // A postponed conflict must not be submitted with another retry.
+    const pending=only ? queue.filter(c=>matches(c,only)).slice(0,1) : queue.filter(c=>!c.syncIssue?.remote);
+    if(only && (!pending.length || pending[0].syncIssue?.remote))throw new Error('Pending change has changed');
     if (!pending.length || wsId !== getActiveWorkspaceId()) return;
 
     const changes = pending.map(change => ({
@@ -278,14 +313,57 @@ export const useOfflineStore = defineStore('offline', () => {
     const { data } = await apiClient.post<{
       results?: { status: string; entityType: string; entityId: number; serverData?: OfflineEntity }[];
     }>('/offline/sync', { changes });
-    const now = new Date().toISOString();
-    await forEachSequential(data.results ?? [], async (result) => {
-      if (result.status === 'conflict' && result.serverData) {
-        await putOfflineItem(wsId, result.entityType, result.entityId, result.serverData, now);
-      }
+    // The backend returns results in request order. POST can assign a new id.
+    const rejected = queue.filter(c=>c.syncIssue && !pending.includes(c)).map(issueFor);
+    const snapshots:typeof pending=[];
+    const accepted=pending.filter((change,i)=>{
+      const result=data.results?.[i];
+      if(result?.status==='applied' && result.entityType===change.entityType &&
+        (change.method==='POST' || result.entityId===change.entityId))return true;
+      const remote=result?.entityType===change.entityType && result.entityId===change.entityId
+        ? result.serverData??change.syncIssue?.remote:change.syncIssue?.remote;
+      snapshots.push({...change,syncIssue:{remote}});
+      rejected.push({...issueFor(change),remote});
+      return false;
     });
-    await clearPendingChanges(wsId);
-    if (wsId === getActiveWorkspaceId()) pendingChangeCount.value = 0;
+    const remaining = await acknowledgeChanges(wsId,accepted,snapshots);
+    if(wsId===getActiveWorkspaceId()){
+      issues.value=rejected;
+      pendingChangeCount.value=remaining;
+    }
+  }
+
+  async function handleIssue(issue: SyncIssue, action: 'retry'|'local'|'server'|'both') {
+    const wsId = getActiveWorkspaceId();
+    if (!isOnline.value || isSyncing.value || loadedWorkspaceId !== wsId) throw new Error('Sync unavailable');
+    isSyncing.value=true;
+    try {
+      if (action==='retry') {
+        await pushPendingChanges(wsId,issue);
+        return;
+      }
+      const queue=await getAllPendingChanges(wsId);
+      const pending=queue.find(c=>matches(c,issue));
+      const version=pending?.syncIssue?.remote?.updatedAt;
+      if (!pending || pending.method!=='PATCH' || pending.entityType!=='note' || !version ||
+          version!==issue.remote?.updatedAt || wsId!==getActiveWorkspaceId()) throw new Error('Review the latest changes');
+      const {data}=await apiClient.post<{status:string;serverData:OfflineEntity;copy?:OfflineEntity}>(
+        '/offline/notes/'+pending.entityId+'/resolve',
+        {expectedUpdatedAt:version,choice:action,changes:pending.payload});
+      if(data.serverData?.id!==pending.entityId)throw new Error('Invalid response');
+      if(data.status==='conflict'){
+        await acknowledgeChanges(wsId,[],[{...pending,syncIssue:{remote:data.serverData}}]);
+        if(wsId===getActiveWorkspaceId())await loadOfflineState();
+        throw new Error('The server version changed. Compare the updated versions before deciding.');
+      }
+      if(data.status!=='applied'||(action==='both'&&!data.copy?.id))throw new Error('Resolution was not confirmed');
+      await acknowledgeChanges(wsId,[pending],[]);
+      if(wsId===getActiveWorkspaceId())await loadOfflineState();
+      if(!(await pendingKeys(wsId)).has('note:'+pending.entityId)){
+        const cached=await getOfflineItem(wsId,'note',pending.entityId);
+        if(cached)await putOfflineItem(wsId,'note',pending.entityId,data.serverData,new Date().toISOString(),cached.parentType,cached.parentId);
+      }
+    } finally {isSyncing.value=false;}
   }
 
   async function pullServerChanges(wsId: string): Promise<void> {
@@ -297,7 +375,9 @@ export const useOfflineStore = defineStore('offline', () => {
       const projectId = Number.parseInt(key.split(':')[1], 10);
       const { data } = await apiClient.get<OfflineBundle>('/offline/changes', { params: { since, projectId } });
       const now = new Date().toISOString();
-      await forEachSequential(bundleItems(data), ({ type, item }) => putOfflineItem(wsId, type, item.id, item, now));
+      const unsent = await pendingKeys(wsId);
+      await forEachSequential(bundleItems(data).filter(({type,item})=>!unsent.has(type+':'+item.id)),
+        ({ type, item }) => putOfflineItem(wsId, type, item.id, item, now));
     });
   }
 
@@ -305,6 +385,7 @@ export const useOfflineStore = defineStore('offline', () => {
     const wsId = getActiveWorkspaceId();
     if (isSyncing.value || (initialized.value && loadedWorkspaceId !== wsId)) return;
     isSyncing.value = true;
+    syncError.value=false;
     const request = offlineStateRequest;
 
     try {
@@ -315,6 +396,7 @@ export const useOfflineStore = defineStore('offline', () => {
       lastSyncTimestamp.value = new Date().toISOString();
       await updateManifest(wsId, [...offlineItemKeys.value], lastSyncTimestamp.value);
     } catch (e) {
+      if(wsId===getActiveWorkspaceId())syncError.value=true;
       console.error('Sync failed:', e);
     } finally {
       isSyncing.value = false;
@@ -343,6 +425,10 @@ export const useOfflineStore = defineStore('offline', () => {
     isOnline,
     isSyncing,
     pendingChangeCount,
+    syncError,
+    issues,
+    handleIssue,
+    lastSyncTimestamp,
     offlineItemKeys,
     initialized,
     checkOfflineEnabled,

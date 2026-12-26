@@ -108,9 +108,10 @@ describe('application settings', () => {
 
   it('shows the browser feature permission rule for a signed-in reader', async () => {
     await openSettings({ nonAdmin: true });
+    await fireEvent.click(button('Features'));
     const browser = screen.getByText('Browser tasks').parentElement!.parentElement!;
     expect(within(browser).getByText('An administrator can change this setting.')).toBeTruthy();
-    expect((within(browser).getByRole('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((within(browser).getByRole('switch') as HTMLButtonElement).disabled).toBe(true);
     expect(api.patch).not.toHaveBeenCalled();
   });
 
@@ -145,10 +146,32 @@ describe('application settings', () => {
     expect(bridge.standaloneSetPort).toHaveBeenLastCalledWith(32119);
   });
 
+  it('reconnects to the saved port only for the active local workspace', async () => {
+    const { bridge } = await openSettings();
+    const store = useWorkspaceStore();
+    const url = 'http://127.0.0.1:32122';
+    bridge.standaloneSetPort.mockResolvedValue({ success: true, url });
+    await fireEvent.click(button('Server'));
+    await fireEvent.click(button(/^Advanced/));
+    const input = screen.getByRole('spinbutton', { name: 'Local address' });
+    await fireEvent.update(input, '80');
+    await fireEvent.click(button('Save'));
+    expect(bridge.standaloneSetPort).not.toHaveBeenCalled();
+    await fireEvent.update(input, '32122');
+    await fireEvent.click(button('Save'));
+    await screen.findByText('Saved · 127.0.0.1:32122');
+    expect(reconnectSocket).not.toHaveBeenCalledWith(url);
+    store.activeWorkspace = { id: 'local', name: 'Local', type: 'local', url: '' };
+    await fireEvent.click(button('Save'));
+    await waitFor(() => expect(reconnectSocket).toHaveBeenCalledWith(url));
+    expect(setApiBaseUrl).toHaveBeenCalledWith(url);
+    expect(store.activeWorkspace.url).toBe(url);
+  });
+
   it('exports only selected projects, reports a failed export, and downloads a retry', async () => {
     await openSettings();
     api.post.mockRejectedValueOnce({ response: { data: { message: 'Export unavailable' } } }).mockResolvedValueOnce({
-      data: 'archive-contents', headers: { 'content-disposition': 'attachment; filename="inventory.zip"' },
+      data: new Blob(['archive-contents'],{type:'application/zip'}), headers: { 'content-disposition': 'attachment; filename="inventory.zip"' },
     });
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:inventory');
     const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
@@ -166,7 +189,7 @@ describe('application settings', () => {
     expect(await screen.findByText('Export unavailable')).toBeTruthy();
     expect(click).not.toHaveBeenCalled();
 
-    await fireEvent.click(button('Export ZIP'));
+    await fireEvent.click(button('Retry export'));
     expect(await screen.findByText('Export downloaded successfully.')).toBeTruthy();
     expect(api.post).toHaveBeenLastCalledWith('/export', { projectIds: [9] }, { responseType: 'blob' });
     expect(createObjectUrl).toHaveBeenCalledWith(expect.any(Blob));
@@ -178,6 +201,7 @@ describe('application settings', () => {
 describe('desktop shortcuts and remote workspaces', () => {
   it('records each desktop shortcut independently, reports registration conflicts, and clears a shortcut', async () => {
     const { bridge } = await openSettings();
+    await fireEvent.click(button('Desktop'));
     const section = (heading: string | RegExp) => within(screen.getByRole('heading', { name: heading }).closest('section')!);
     const main = section(/Global\s+shortcut/);
     const quick = section(/Quick\s+assistant/);
@@ -205,7 +229,7 @@ describe('desktop shortcuts and remote workspaces', () => {
   });
 
   it('validates remote connectivity, adds a workspace with a normalized URL, and removes it', async () => {
-    const probe = vi.spyOn(axios, 'get').mockRejectedValueOnce(new Error('Server unavailable')).mockResolvedValueOnce({ data: {} });
+    const probe = vi.spyOn(axios, 'get').mockRejectedValueOnce(new Error('Server unavailable')).mockResolvedValueOnce({ data: {authEnabled:false} });
     const { bridge, workspaceStore } = await openSettings();
     await fireEvent.click(button('Workspaces'));
     await fireEvent.click(button('Add Workspace'));
@@ -218,12 +242,15 @@ describe('desktop shortcuts and remote workspaces', () => {
     expect(await screen.findByText('Connected')).toBeTruthy();
     expect(probe).toHaveBeenLastCalledWith('https://catalogue.example/auth/status', { timeout: 5000 });
     await fireEvent.update(screen.getByLabelText('Server URL'), 'https://catalogue.example///');
+    expect(screen.queryByText('Connected')).toBeNull();
     await fireEvent.click(button('Add'));
     const saved = workspaceStore.workspaces.find(({ name }) => name === 'Catalogue');
     expect(saved).toMatchObject({ type: 'remote', url: 'https://catalogue.example' });
     expect(bridge.addWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
     const card = (await screen.findByText('Catalogue')).closest<HTMLElement>('.rounded-xl')!;
     await fireEvent.click(within(card).getByRole('button', { name: 'Remove' }));
+    expect(bridge.removeWorkspace).not.toHaveBeenCalled();
+    await fireEvent.click(await screen.findByRole('button', {name:'Remove connection'}));
     expect(bridge.removeWorkspace).toHaveBeenCalledExactlyOnceWith(saved?.id);
     await waitFor(() => expect(screen.queryByText('Catalogue')).toBeNull());
   });
@@ -358,6 +385,7 @@ describe('local server settings', () => {
 describe('browser connection settings', () => {
   it('shows the backend status after an accepted browser setting change', async () => {
     await openSettings();
+    await fireEvent.click(button('Features'));
     const card = screen.getByText('Browser tasks').parentElement!.parentElement!;
     expect(within(card).getByText('Turn this on to allow browser tasks.')).toBeTruthy();
     const originalGet = api.get.getMockImplementation()!;
@@ -369,7 +397,7 @@ describe('browser connection settings', () => {
     });
     const enable = Promise.withResolvers<{ data: { enabled: boolean } }>();
     api.patch.mockReturnValueOnce(enable.promise);
-    const toggle = within(card).getByRole('button') as HTMLButtonElement;
+    const toggle = within(card).getByRole('switch') as HTMLButtonElement;
     await fireEvent.click(toggle);
     expect(api.patch).toHaveBeenCalledExactlyOnceWith('/features/browser-federation', { enabled: true });
     expect(toggle.disabled).toBe(true);
@@ -382,9 +410,10 @@ describe('browser connection settings', () => {
 
   it('reports a rejected setting change and keeps the switch usable', async () => {
     await openSettings();
+    await fireEvent.click(button('Features'));
     const card = screen.getByText('Browser tasks').parentElement!.parentElement!;
     api.patch.mockRejectedValueOnce(new Error('Permission changed'));
-    const toggle = within(card).getByRole('button') as HTMLButtonElement;
+    const toggle = within(card).getByRole('switch') as HTMLButtonElement;
     await fireEvent.click(toggle);
     expect(await screen.findByText('Permission changed')).toBeTruthy();
     expect(toggle.disabled).toBe(false);

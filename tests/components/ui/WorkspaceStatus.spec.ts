@@ -105,6 +105,6 @@ describe('workspace navigation and offline status', () => {
 
     store.isSyncing = false;
     store.pendingChangeCount = 0;
-    await waitFor(() => expect(screen.queryByRole('button')).toBeNull());
+    await waitFor(() => expect(button('Online')).toBeTruthy());
   });
 });

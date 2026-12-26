@@ -26,7 +26,7 @@
             </div>
 
             <AssistantComposer ref="composerRef" :disabled="composerDisabled" :placeholder="composerPlaceholder"
-                @send="handleSend" />
+                 :key="selectionKey||'empty'" :conversation="selectionKey" :submit="handleSend" />
         </template>
     </div>
 </template>
@@ -118,10 +118,11 @@ async function selectAgent(a: Agent) {
 
 function handleSend(text: string) {
     if (selection.value === 'assistant') {
-        assistantStore.sendMessage(text);
+        return assistantStore.sendMessage(text);
     } else if (selection.value === 'agent') {
-        agentStore.sendMessage(text);
+        return agentStore.sendMessage(text);
     }
+    return Promise.resolve(false);
 }
 
 function hide() {

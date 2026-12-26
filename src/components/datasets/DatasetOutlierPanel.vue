@@ -126,13 +126,13 @@
 <script setup lang="ts">
 import type { StatsResult, DatasetChart, DatasetField } from '../../services/datasets/useDatasets';
 import { useId, ref, computed, watch, nextTick, onUnmounted } from 'vue';
-import { Chart, registerables } from 'chart.js';
+import { Chart } from './chartTheme';
 import {
     formatDatasetValue as formatValue,
     formatDatasetLabel as formatLabel,
 } from '../../services/datasets/datasetFormatter';
 
-Chart.register(...registerables);
+
 
 const formId = useId();
 

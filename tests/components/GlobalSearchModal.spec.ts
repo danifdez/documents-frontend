@@ -3,12 +3,13 @@ import { createPinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import GlobalSearchModal from '@/components/GlobalSearchModal.vue';
+import { useAuthStore } from '@/store/authStore';
 import { useFeatureStore } from '@/store/featureStore';
 import { useProjectStore } from '@/store/projectStore';
 import type { SearchResult } from '@/services/search/useSearch';
 import type { Project } from '@/types/Project';
 
-const { api } = vi.hoisted(() => ({ api: { post: vi.fn() } }));
+const { api } = vi.hoisted(() => ({ api: { post: vi.fn(), get: vi.fn() } }));
 vi.mock('@/services/api', () => ({ default: api }));
 
 const project: Project = { id: 9, name: 'Archives', status: 'active', description: null, createdAt: '', updatedAt: '' };
@@ -18,10 +19,12 @@ const entries: [string, number, string, string][] = [
   ['resources', 2, 'Ledger', '/resource/2'],
   ['canvases', 3, 'Exhibit', '/canvas/3'],
   ['notes', 4, 'Research note', '/notes/4'],
-  ['events', 5, 'Review meeting', '/calendar'],
+  ['events', 5, 'Review meeting', '/calendar?eventId=5'],
   ['knowledge', 6, 'Provenance', '/knowledge-base/6'],
-  ['entities', 7, 'Collector', '/relationships'],
+  ['entities', 7, 'Collector', '/relationships?entityId=7'],
   ['datasets', 8, 'Holdings', '/datasets/8'],
+  ['projects', 10, 'Archive project', '/project/10'],
+  ['timelines', 11, 'Archive chronology', '/timeline/11'],
   ['miscellaneous', 9, 'Other', '#'],
 ];
 const hits = entries.map(([collection, id, name], index): SearchResult => ({
@@ -39,12 +42,12 @@ async function openSearch(assigned: Project | null = project, features: Record<s
   const router = createRouter({
     history: createMemoryHistory(),
     routes: ['/', ...entries.map((entry) => entry[3]).filter((path) => path !== '#')]
-      .map((path) => ({ path, component: destination })),
+      .map((path) => ({ path: path.split('?')[0], component: destination })),
   });
   await router.push('/');
   const view = render(GlobalSearchModal, { props: { show: false }, global: { plugins: [pinia, router] } });
   await view.rerender({ show: true });
-  return { view, router };
+  return { view, router, auth: useAuthStore(pinia) };
 }
 
 beforeEach(() => {
@@ -70,7 +73,7 @@ describe('global and project search', () => {
     expect(api.post).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(300);
     expect(api.post).toHaveBeenCalledExactlyOnceWith('/search', { term: 'Index', projectId: 9 });
-    expect(screen.getByText('9 results')).toBeTruthy();
+    expect(screen.getByText(entries.length + ' results')).toBeTruthy();
     for (const [, , name, url] of entries) {
       const link = screen.getByRole('link', { name: new RegExp(name) });
       if (url !== '#') expect(link.getAttribute('href')).toBe(url);
@@ -80,6 +83,38 @@ describe('global and project search', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(router.currentRoute.value.path).toBe('/document/1');
     expect(view.emitted().close).toEqual([[]]);
+  });
+
+  it('retains the query across scopes and distinguishes the same title in two projects', async () => {
+    const { router } = await openSearch();
+    api.post.mockResolvedValueOnce({ data: [] });
+    await fireEvent.update(box(), 'Draft');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(screen.getByText(/No results found/)).toBeTruthy();
+    api.post.mockResolvedValueOnce({ data: [9, 21].map(projectId => ({ ...hits[0], id: projectId, projectId })) });
+    await fireEvent.click(screen.getByRole('button', { name: 'Workspace' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box().value).toBe('Draft');
+    expect(api.post).toHaveBeenLastCalledWith('/search', { term: 'Draft' });
+    expect(screen.getByText('Project 9').closest('a')?.href).toContain('/document/9');
+    await fireEvent.click(screen.getByText('Project 21'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(router.currentRoute.value.path).toBe('/document/21');
+  });
+
+  it.each(entries.filter(entry => entry[3] !== '#'))('keeps the query and editor on access denial for %s', async (_collection, _id, name) => {
+    const { view, router, auth } = await openSearch();
+    auth.authRequired = true;
+    api.get.mockRejectedValueOnce({ response: { status: 403 } });
+    await fireEvent.update(box(), 'Query');
+    await vi.advanceTimersByTimeAsync(300);
+    await fireEvent.click(screen.getByRole('link', { name: new RegExp(name) }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.get).toHaveBeenCalledOnce();
+    expect(screen.getByRole('alert').textContent).toContain('access was denied');
+    expect(view.emitted('close')).toBeUndefined();
+    expect(router.currentRoute.value.path).toBe('/');
+    expect(box().value).toBe('Query');
   });
 
   it('omits disabled feature collections and sends a global query without a project identifier', async () => {

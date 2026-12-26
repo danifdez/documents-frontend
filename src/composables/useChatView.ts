@@ -1,4 +1,5 @@
 import { ref, nextTick, watch } from 'vue';
+import type { ExecutionProgress } from '../services/executions/useExecutionProgress';
 import type { AssistantMessageEvent } from '../types/Assistant';
 
 /** Structural core of AgentMessage / AssistantMessage the chat view needs. */
@@ -14,6 +15,7 @@ export interface ChatViewStore<TMsg extends ChatViewMessage> {
     activeId: number | null;
     activeMessages: TMsg[];
     isActivePending: boolean;
+    activeExecutionProgress?: ExecutionProgress | null;
     loadOlder(id: number): Promise<void>;
 }
 
@@ -32,9 +34,9 @@ export interface UseChatViewOptions<TMsg extends ChatViewMessage> {
  */
 function bubbleClass(role: 'user' | 'assistant' | 'system' | 'event'): string {
     if (role === 'user') {
-        return 'max-w-[80%] rounded-2xl rounded-tr-md px-4 py-2.5 bg-accent text-white';
+        return 'min-w-0 max-w-[90%] rounded-xl rounded-tr-sm px-3 py-2 bg-accent-subtle text-text-primary';
     }
-    return 'max-w-[80%] rounded-2xl rounded-tl-md px-4 py-2.5 bg-surface-elevated border border-border-light text-text-primary';
+    return 'min-w-0 w-full text-text-primary';
 }
 
 export function useChatView<TMsg extends ChatViewMessage>(options: UseChatViewOptions<TMsg>) {
@@ -83,6 +85,15 @@ export function useChatView<TMsg extends ChatViewMessage>(options: UseChatViewOp
             el.scrollTop = prevTop + (el.scrollHeight - prevHeight);
         }
     }
+
+    // Follow an expanding progress card only while the reader is at the end.
+    watch(
+        () => store.activeExecutionProgress?.runtime.delegations?.length,
+        () => {
+            const el = scrollContainer.value;
+            if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 48) void scrollToBottom();
+        },
+    );
 
     // Auto-scroll to the bottom only on append or conversation switch — keyed on
     // the last message id (not length), so a prepend from loadOlder never yanks

@@ -138,7 +138,7 @@
                                     {{ col }}
                                 </th>
                                 <th class="px-3 py-2 text-center font-semibold text-text-primary bg-surface-hover sticky top-0 z-10 border-b border-l border-border">
-                                    Total
+                                    {{ marginLabel }}
                                 </th>
                             </tr>
                         </thead>
@@ -159,7 +159,7 @@
                             <!-- Column totals row -->
                             <tr class="border-t border-border">
                                 <td class="px-3 py-2 font-semibold text-text-primary bg-surface-hover sticky left-0 z-10 border-r border-border">
-                                    Total
+                                    {{ marginLabel }}
                                 </td>
                                 <td v-for="(val, j) in pivotTable.colTotals" :key="j"
                                     class="px-3 py-2 text-center font-mono font-semibold text-text-primary bg-surface-hover/50">
@@ -185,13 +185,13 @@
 <script setup lang="ts">
 import type { PivotTableData, StatsResult, DatasetChart, DatasetField } from '../../services/datasets/useDatasets';
 import { useId, ref, computed, watch, nextTick, onUnmounted } from 'vue';
-import { Chart, registerables } from 'chart.js';
+import { Chart } from './chartTheme';
 import {
     formatDatasetValue,
     formatDatasetLabel as formatLabel,
 } from '../../services/datasets/datasetFormatter';
 
-Chart.register(...registerables);
+
 
 const formId = useId();
 
@@ -233,6 +233,11 @@ const handleRun = () => {
 
 const pivotTable = computed(() => props.result?.tableData as PivotTableData | undefined);
 
+const aggregation = computed(() => String(props.result?.stats?.fn ?? 'sum'));
+const additive = computed(() => ['sum', 'count'].includes(aggregation.value));
+const marginLabel = computed(() => additive.value ? 'Total' :
+    aggregation.value.charAt(0).toUpperCase() + aggregation.value.slice(1));
+
 // Max value for color scaling
 const maxVal = computed(() => {
     if (!pivotTable.value?.values) return 1;
@@ -269,7 +274,7 @@ const renderChart = async () => {
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            scales: { x: { stacked: true }, y: { stacked: true } },
+            scales: { x: { stacked: additive.value }, y: { stacked: additive.value } },
             plugins: { legend: { position: 'bottom' } },
         },
     });
@@ -292,12 +297,13 @@ const formatValue = (val: unknown): string => formatDatasetValue(val, 2);
 const exportCsv = () => {
     if (!pivotTable.value) return;
     const td = pivotTable.value;
-    const columnHeaders = td.cols.map((column: string) => `"${column}"`).join(',');
-    let csv = `"",${columnHeaders},Total\n`;
+    const csvLabel = (label: string) => '"' + String(label).replaceAll('"', '""') + '"';
+    const columnHeaders = td.cols.map(csvLabel).join(',');
+    let csv = `"",${columnHeaders},${marginLabel.value}\n`;
     td.values.forEach((row: (number | null)[], i: number) => {
-        csv += `"${td.rows[i]}",${row.map((v: number | null) => v ?? '').join(',')},${td.rowTotals[i] ?? ''}\n`;
+        csv += `${csvLabel(td.rows[i])},${row.map((v: number | null) => v ?? '').join(',')},${td.rowTotals[i] ?? ''}\n`;
     });
-    csv += `Total,${td.colTotals.map((v: number | null) => v ?? '').join(',')},${td.grandTotal ?? ''}\n`;
+    csv += `${marginLabel.value},${td.colTotals.map((v: number | null) => v ?? '').join(',')},${td.grandTotal ?? ''}\n`;
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

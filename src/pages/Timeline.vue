@@ -1,18 +1,19 @@
 <template>
-  <div class="h-full flex flex-col overflow-hidden px-6 py-4">
+  <div ref="timelineHost" class="h-full flex flex-col overflow-y-auto" :class="compactPanel ? 'px-3 py-2' : 'px-6 py-4'">
     <!-- Top bar -->
     <div class="flex-shrink-0 pb-3">
-      <Breadcrumb :items="breadcrumbItems" />
+      <Breadcrumb v-if="!pane" :items="breadcrumbItems" />
       <div class="flex items-center gap-3 mt-1">
         <input aria-label="Timeline name"
           v-model="timelineData.name"
           type="text"
           placeholder="Timeline name..."
-          class="flex-1 px-4 py-2 bg-transparent border-0 border-b border-border text-lg font-semibold text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-colors tracking-tight"
+          class="flex-1 min-w-0 px-4 py-2 bg-transparent border-0 border-b border-border text-lg font-semibold text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-colors tracking-tight"
           @blur="handleNameChange"
           @keydown.enter="($event.target as HTMLElement).blur()"
         />
-        <span v-if="isSaving" class="text-xs text-text-muted shrink-0">Saving...</span>
+        <button v-if="failedWrite" class="text-red-600" @click="updates.flush">Save failed. Retry</button>
+        <span v-else-if="isSaving" class="text-xs text-text-muted shrink-0">Saving...</span>
         <span v-else-if="savedSuccessfully" class="text-xs text-text-muted shrink-0">Saved</span>
         <!-- Export dropdown -->
         <div v-if="!isNewTimeline && sortedEvents.length > 0" class="relative" ref="exportDropdownRef">
@@ -42,7 +43,7 @@
           </div>
         </div>
 
-        <Button v-if="!isNewTimeline" variant="danger" size="small" @click="showRemoveModal = true">
+        <Button v-if="!isNewTimeline" variant="secondary" size="small" @click="showRemoveModal = true">
           <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round"
               d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -53,11 +54,11 @@
     </div>
 
     <!-- Main content: timeline + panel -->
-    <div class="flex-1 min-h-0 flex gap-0" :class="currentLayout === 'horizontal' ? 'flex-col' : 'flex-row'">
+    <div class="flex-1 flex gap-0" :class="compactPanel ? 'flex-col min-h-[480px]' : currentLayout === 'horizontal' ? 'flex-col min-h-0' : 'flex-row min-h-0'">
       <!-- Timeline area -->
-      <div class="flex flex-col" :class="currentLayout === 'horizontal' ? 'flex-1 min-h-0' : 'flex-1 min-w-0'">
+      <div class="flex flex-col flex-1 min-w-0 min-h-0">
         <!-- Toolbar -->
-        <div class="flex items-center justify-between mb-3 shrink-0">
+        <div class="flex items-center justify-between mb-3 shrink-0 flex-wrap gap-2">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-sm text-text-muted">
               {{ sortedEvents.length === 0 ? 'No events yet' : `${sortedEvents.length} event${sortedEvents.length !== 1 ? 's' : ''}` }}
@@ -218,12 +219,12 @@
       <div
         v-if="sortedEvents.length > 0 || timelineData.notes"
         class="shrink-0 flex flex-col bg-surface"
-        :class="currentLayout === 'horizontal'
+        :class="compactPanel ? 'h-[42%] border-t border-border mt-1' : currentLayout === 'horizontal'
           ? 'h-96 border-t border-border mt-1'
           : 'w-[420px] border-l border-border ml-1'"
       >
         <!-- VERTICAL MODE: tabbed sidebar -->
-        <template v-if="currentLayout === 'vertical'">
+        <template v-if="compactPanel || currentLayout === 'vertical'">
           <div class="flex border-b border-border shrink-0">
             <button
               v-for="tab in sidebarTabs"
@@ -290,6 +291,7 @@
                   <option v-for="res in projectResources" :key="res.id" :value="res.id">{{ res.title || res.name }}</option>
                 </select>
               </div>
+              <TimelineSourceLinks :event="selectedEvent" />
               <button v-if="!isSynced" class="mt-2 text-xs text-red-400 hover:text-red-300 transition-colors self-start" @click="deleteSelectedEvent">Delete event</button>
             </div>
             <div v-else class="flex-1 flex items-center justify-center p-4">
@@ -338,7 +340,7 @@
         <template v-else>
           <div class="flex-1 flex min-h-0">
             <!-- Events list column -->
-            <div class="w-[480px] shrink-0 border-r border-border flex flex-col">
+            <div class="w-[34%] shrink-0 border-r border-border flex flex-col">
               <div class="px-2 py-1 border-b border-border">
                 <input aria-label="Search events" v-model="eventSearch" type="text" placeholder="Search..."
                   class="w-full px-1.5 py-0.5 rounded border border-border bg-surface-base text-[10px] text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-colors" />
@@ -371,28 +373,30 @@
               <div class="px-2 py-1.5 border-b border-border text-[10px] font-medium text-text-muted uppercase tracking-wider">Detail</div>
               <div class="flex-1 overflow-y-auto">
                 <div v-if="selectedEvent" class="p-2 flex flex-col gap-2">
-                  <input aria-label="Event title" v-model="selectedEvent.title" type="text"
+                  <input aria-label="Event title" :disabled="isSynced" v-model="selectedEvent.title" type="text"
                     class="w-full px-2 py-1 rounded border border-border bg-surface-base text-xs text-text-primary focus:outline-none focus:border-accent transition-colors"
                     @blur="saveEvents" />
                   <div class="flex gap-2">
-                    <input aria-label="Event start date" v-model="selectedEvent.date" type="date"
+                    <input aria-label="Event start date" :disabled="isSynced" v-model="selectedEvent.date" type="date"
                       class="flex-1 px-2 py-1 rounded border border-border bg-surface-base text-[10px] text-text-primary focus:outline-none focus:border-accent transition-colors"
                       @change="saveEvents" />
-                    <input aria-label="Event end date" v-model="selectedEvent.endDate" type="date"
+                    <input aria-label="Event end date" :disabled="isSynced" v-model="selectedEvent.endDate" type="date"
                       class="flex-1 px-2 py-1 rounded border border-border bg-surface-base text-[10px] text-text-primary focus:outline-none focus:border-accent transition-colors"
                       @change="saveEvents" />
                   </div>
-                  <textarea aria-label="Event description" v-model="selectedEvent.description" rows="2" placeholder="Description..."
+                  <textarea aria-label="Event description" :disabled="isSynced" v-model="selectedEvent.description" rows="2" placeholder="Description..."
                     class="w-full px-2 py-1 rounded border border-border bg-surface-base text-[10px] text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-colors resize-none"
                     @blur="saveEvents"></textarea>
-                  <div class="flex items-center gap-1.5 flex-wrap">
+                  <TimelineSourceLinks :event="selectedEvent" />
+                  <p v-if="isSynced" class="text-xs text-text-muted">Synced — read only</p>
+                  <div v-else class="flex items-center gap-1.5 flex-wrap">
                     <button v-for="c in colorPresets" :key="'hc-' + c"
                       class="w-4 h-4 rounded-full border-2 transition-all cursor-pointer"
                       :style="{ backgroundColor: c }"
                       :class="selectedEvent.color === c ? 'border-text-primary scale-110' : 'border-transparent hover:scale-105'"
                       @click="selectedEvent.color = c; saveEvents()"></button>
                   </div>
-                  <button class="text-[10px] text-red-400 hover:text-red-300 transition-colors self-start" @click="deleteSelectedEvent">Delete</button>
+                  <button v-if="!isSynced" class="text-[10px] text-red-400 hover:text-red-300 transition-colors self-start" @click="deleteSelectedEvent">Delete</button>
                 </div>
                 <div v-else class="flex items-center justify-center p-3">
                   <p class="text-[10px] text-text-muted">Click an event</p>
@@ -427,7 +431,7 @@
     />
 
     <!-- Import from Dataset Modal -->
-    <Modal v-model="showImportModal" title="Import from Dataset">
+    <Modal side-panel v-model="showImportModal" title="Import from Dataset">
       <div class="flex flex-col gap-4">
         <div>
           <label :for="`${formId}-import-dataset-id`" class="block text-xs font-medium text-text-secondary mb-1">Dataset</label>
@@ -544,7 +548,7 @@
     </Modal>
 
     <!-- Add / Edit Event Modal (only for new events now) -->
-    <Modal v-model="showEventModal" :title="'Add Event'">
+    <Modal side-panel v-model="showEventModal" :title="'Add Event'">
       <div class="flex flex-col gap-3">
         <div>
           <label :for="`${formId}-title-2`" class="block text-xs font-medium text-text-secondary mb-1">Title <span class="text-red-400">*</span></label>
@@ -586,7 +590,7 @@
     </Modal>
 
     <!-- Add / Edit Epoch Modal -->
-    <Modal v-model="showEpochModal" :title="editingEpoch ? 'Edit Epoch' : 'Add Epoch'">
+    <Modal side-panel v-model="showEpochModal" :title="editingEpoch ? 'Edit Epoch' : 'Add Epoch'">
       <div class="flex flex-col gap-3">
         <div>
           <label :for="`${formId}-name`" class="block text-xs font-medium text-text-secondary mb-1">Name <span class="text-red-400">*</span></label>
@@ -645,7 +649,9 @@ import type {
 } from '../types/timeline';
 import type { DocumentRecord } from '../services/documents/useDocument';
 import { getErrorMessage } from '../utils/errorDetails';
-import { useId, ref, computed, onMounted, watch, type Component } from 'vue';
+import { usePane } from '../composables/useWorkbench';
+import { useAutoSave } from '../composables/useAutoSave';
+import { useId, ref, computed, onMounted, onBeforeUnmount, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { v4 as uuidv4 } from 'uuid';
 import { useTimelines } from '../services/timelines/useTimelines';
@@ -658,13 +664,28 @@ import Breadcrumb from '../components/ui/Breadcrumb.vue';
 import Button from '../components/ui/Button.vue';
 import ConfirmModal from '../components/ui/ConfirmModal.vue';
 import Modal from '../components/ui/Modal/Modal.vue';
+import TimelineSourceLinks from '../components/timeline/TimelineSourceLinks.vue';
 import TimelineHorizontal from '../components/timeline/TimelineHorizontal.vue';
 import TimelineVertical from '../components/timeline/TimelineVertical.vue';
 
 const formId = useId();
 
+const pane=usePane();
+const timelineHost=ref<HTMLElement>();
+const compactPanel=ref(false);
+let observer:ResizeObserver|undefined;
+onMounted(()=>{
+  if(!timelineHost.value || typeof ResizeObserver==='undefined')return;
+  observer=new ResizeObserver(([entry])=>{
+    const width=entry.target.getBoundingClientRect().width;
+    if(width>0) compactPanel.value=width<900;
+  });
+  observer.observe(timelineHost.value);
+});
+onBeforeUnmount(()=>observer?.disconnect());
 const route = useRoute();
 const router = useRouter();
+
 const projectStore = useProjectStore();
 const { loadTimeline, createTimeline, updateTimeline, deleteTimeline } = useTimelines();
 const { loadDocumentsByProject } = useDocumentProjectList();
@@ -698,7 +719,7 @@ const exportAsImage = async (mode: 'download' | 'resource') => {
   const { toPng } = await import('html-to-image');
 
   // Find the timeline visualization element (the scroll container inside the layout)
-  const layoutEl = document.querySelector('[data-timeline-export]') as HTMLElement;
+  const layoutEl = timelineHost.value?.querySelector<HTMLElement>('[data-timeline-export]');
   if (!layoutEl) return;
 
   const bgColor = getComputedStyle(document.documentElement).getPropertyValue('--color-surface')?.trim() || '#000000';
@@ -707,6 +728,8 @@ const exportAsImage = async (mode: 'download' | 'resource') => {
     const dataUrl = await toPng(layoutEl, {
       backgroundColor: bgColor,
       pixelRatio: 2,
+      ...(layoutEl.scrollWidth > layoutEl.clientWidth ? { width: layoutEl.scrollWidth } : {}),
+      ...(layoutEl.scrollHeight > layoutEl.clientHeight ? { height: layoutEl.scrollHeight } : {}),
     });
 
     if (mode === 'download') {
@@ -862,16 +885,30 @@ const toggleAxisBreaks = async () => {
   if (!isNewTimeline.value && timelineData.value.id) await saveField('axisBreaks', timelineData.value.axisBreaks);
 };
 
+let pendingFields:Partial<TimelineRecord> = {};
+const failedWrite=ref(false);
+const updates = useAutoSave(async()=>{
+  const patch=pendingFields;
+  pendingFields={};
+  try {
+    await updateTimeline(timelineData.value.id,patch);
+    if(patch.name) pane?.describe({name:patch.name,projectId:timelineData.value.project?.id});
+    failedWrite.value=false;
+  } catch (error) {
+    pendingFields={...patch,...pendingFields};
+    failedWrite.value=true;
+    throw error;
+  }
+});
+pane?.beforeClose(updates.flush);
 const saveField = async <Field extends keyof TimelineRecord>(field: Field, value: TimelineRecord[Field]) => {
   isSaving.value = true;
   savedSuccessfully.value = false;
-  try {
-    await updateTimeline(timelineData.value.id, { [field]: value });
-    savedSuccessfully.value = true;
-  } finally {
-    isSaving.value = false;
-    setTimeout(() => { savedSuccessfully.value = false; }, 3000);
-  }
+  pendingFields[field]=value;
+  updates.trigger();
+  savedSuccessfully.value=await updates.flush();
+  isSaving.value=false;
+  setTimeout(()=>{savedSuccessfully.value=false;},3000);
 };
 
 const colorPresets = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#6b7280'];
@@ -929,6 +966,7 @@ onMounted(async () => {
   }
 
   const resolvedProjectId = timelineData.value.project?.id || (projectId ? Number(projectId) : projectStore.currentProject?.id);
+  pane?.describe({name:timelineData.value.name || 'Timeline',projectId:resolvedProjectId});
   if (resolvedProjectId) {
     try { projectDocs.value = await loadDocumentsByProject(String(resolvedProjectId)); } catch { projectDocs.value = []; }
     try { projectResources.value = await loadResourcesByProject(String(resolvedProjectId)); } catch { projectResources.value = []; }
@@ -953,7 +991,7 @@ const handleNameChange = async () => {
       timelineData.value.id = created.id;
       router.replace(`/timeline/${created.id}`);
     } else {
-      await updateTimeline(timelineData.value.id, { name: timelineData.value.name });
+      return await saveField('name',timelineData.value.name);
     }
     savedSuccessfully.value = true;
   } finally {
@@ -963,16 +1001,8 @@ const handleNameChange = async () => {
 };
 
 const saveEvents = async () => {
-  if (isNewTimeline.value || !timelineData.value.id) return;
-  isSaving.value = true;
-  savedSuccessfully.value = false;
-  try {
-    await updateTimeline(timelineData.value.id, { timelineData: timelineData.value.timelineData });
-    savedSuccessfully.value = true;
-  } finally {
-    isSaving.value = false;
-    setTimeout(() => { savedSuccessfully.value = false; }, 3000);
-  }
+  if (isNewTimeline.value || !timelineData.value.id || timelineData.value.syncDatasetId) return;
+  await saveField('timelineData',timelineData.value.timelineData);
 };
 
 const saveNotes = async () => {
@@ -1008,7 +1038,9 @@ const addEvent = async () => {
 const handleRemoveConfirm = async () => {
   showRemoveModal.value = false;
   try {
+    if(!await updates.flush())return;
     await deleteTimeline(timelineData.value.id);
+    if(pane)return pane.removed();
     const projectId = timelineData.value.project?.id;
     router.push(projectId ? `/project/${projectId}` : '/');
   } catch (err) {
@@ -1104,7 +1136,7 @@ const executeImport = async () => {
     timelineData.value.syncDatasetId = importDatasetId.value;
     timelineData.value.syncMapping = { ...importMapping.value };
     showImportModal.value = false;
-    await saveEvents();
+    await saveField('timelineData',timelineData.value.timelineData);
     await saveField('syncDatasetId', timelineData.value.syncDatasetId);
     await saveField('syncMapping', timelineData.value.syncMapping);
   } else {
@@ -1123,7 +1155,7 @@ const syncFromDataset = async () => {
     const { records } = await getRecords(dsId, { limit: 5000 });
     const events = buildTimelineEvents(records, mapping);
     timelineData.value.timelineData = events;
-    await saveEvents();
+    await saveField('timelineData',timelineData.value.timelineData);
   } catch (err) {
     console.error('Sync failed:', err);
   }

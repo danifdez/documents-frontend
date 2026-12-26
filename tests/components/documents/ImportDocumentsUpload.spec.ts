@@ -8,7 +8,7 @@ vi.mock('@/services/apiBase', () => ({ getApiBaseUrl: () => 'https://archive.exa
 vi.mock('@/services/workspaceScope', () => ({ getAccessToken: () => 'fixture-token' }));
 
 const button = (name: string) => screen.getByRole('button', { name });
-const selectZone = () => screen.getByText('Click to select documents').parentElement!;
+const selectZone = () => screen.getByText('Choose files or drop them here').parentElement!;
 const uploaded = (name: string) => new File(['example content'], name, { type: 'text/plain' });
 
 function openImporter(projectId = '8', threadId = '27') {
@@ -38,20 +38,32 @@ describe('bulk resource import', () => {
       .mockRejectedValueOnce(new Error('Read failure'));
     vi.stubGlobal('electronAPI', { openMultipleFileDialog: pick, uploadDocument: upload });
     const { imported, changed } = openImporter();
-    expect((button('Import Documents') as HTMLButtonElement).disabled).toBe(true);
+    expect((button('Import resources') as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.click(selectZone());
-    expect(await screen.findByRole('heading', { name: 'Selected Documents (4)' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Selected files (4)' })).toBeTruthy();
     await fireEvent.click(within(screen.getByText('remove.pdf').closest('.border-b')!).getByTitle('Remove file'));
-    await fireEvent.click(button('Import Documents'));
+    await fireEvent.click(button('Import resources'));
     await waitFor(() => expect(imported).toHaveBeenCalledTimes(1));
     expect(upload.mock.calls).toEqual([
-      ['8', '/test/a.pdf'], ['8', '/test/missing.pdf'], ['8', '/test/unreadable.pdf'],
+      ['8', '/test/a.pdf', '27'], ['8', '/test/missing.pdf', '27'], ['8', '/test/unreadable.pdf', '27'],
     ]);
     expect(notification.error).toHaveBeenCalledWith('Failed to import: missing.pdf', { title: 'File no longer exists' });
     expect(notification.error).toHaveBeenCalledWith('Error importing document: unreadable.pdf', { title: 'Read failure' });
-    expect(notification.success).toHaveBeenCalledExactlyOnceWith('1 of 3 documents imported successfully');
-    expect(notification.warning).toHaveBeenCalledExactlyOnceWith('2 documents could not be imported');
+    expect(notification.success).toHaveBeenCalledExactlyOnceWith('1 of 3 resources imported successfully');
+    expect(notification.warning).toHaveBeenCalledExactlyOnceWith('2 resources could not be imported');
     expect(changed).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each(['', '27', '39'])('targets the root or the exact nested thread %s inside project 8', async thread => {
+    vi.stubGlobal('electronAPI', undefined);
+    const send = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ resourceId: 13 })));
+    vi.stubGlobal('fetch', send);
+    const { imported } = openImporter('8', thread);
+    await fireEvent.change(screen.getByLabelText('Select files'), { target: { files: [uploaded('survey.txt')] } });
+    await fireEvent.click(button('Import resources'));
+    await waitFor(() => expect(imported).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][1].body.get('projectId')).toBe('8');
+    expect(send.mock.calls[0][1].body.get('threadId')).toBe(thread || null);
   });
 
   it('uses a multipart request for browser file inputs with the chosen project and thread', async () => {
@@ -60,10 +72,10 @@ describe('bulk resource import', () => {
       .mockResolvedValueOnce(new Response(null, { status: 413 }));
     vi.stubGlobal('fetch', send);
     const { imported } = openImporter();
-    const input = screen.getByLabelText('Select Documents');
+    const input = screen.getByLabelText('Select files');
     await fireEvent.change(input, { target: { files: [uploaded('inventory.txt'), uploaded('large.txt')] } });
-    expect(screen.getByRole('heading', { name: 'Selected Documents (2)' })).toBeTruthy();
-    await fireEvent.click(button('Import Documents'));
+    expect(screen.getByRole('heading', { name: 'Selected files (2)' })).toBeTruthy();
+    await fireEvent.click(button('Import resources'));
     await waitFor(() => expect(imported).toHaveBeenCalledTimes(1));
     const [url, request] = send.mock.calls[0];
     expect(url).toBe('https://archive.example/resources/upload');
@@ -85,16 +97,16 @@ describe('bulk resource import', () => {
 
     const dropZone = selectZone();
     await fireEvent.click(dropZone);
-    expect(notification.error).toHaveBeenCalledWith('Error selecting documents', expect.any(Object));
+    expect(notification.error).toHaveBeenCalledWith('Error selecting resources', expect.any(Object));
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(uploaded('dropped.txt'));
     await fireEvent.dragEnter(dropZone, { dataTransfer });
     expect(screen.getByText('Drop files here')).toBeTruthy();
     await fireEvent.dragLeave(dropZone, { dataTransfer });
-    expect(screen.getByText('Click to select documents')).toBeTruthy();
+    expect(screen.getByText('Choose files or drop them here')).toBeTruthy();
     await fireEvent.drop(dropZone, { dataTransfer });
     expect(screen.getByText('dropped.txt')).toBeTruthy();
-    await fireEvent.click(button('Import Documents'));
+    await fireEvent.click(button('Import resources'));
     await waitFor(() => expect(notification.error).toHaveBeenCalledWith('Failed to import: dropped.txt', {
       title: 'Failed to upload file via fetch: Connection closed',
     }));

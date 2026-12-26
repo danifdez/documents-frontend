@@ -91,6 +91,7 @@
     "html-to-image": "1.11.13",
     "katex": "0.19.1",
     "marked": "18.4.4",
+    "pdfjs-dist": "6.5.438",
     "pinia": "4.1.1",
     "smart-whisper": "0.8.1",
     "socket.io-client": "4.8.4",

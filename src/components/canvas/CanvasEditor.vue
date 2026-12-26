@@ -1,8 +1,8 @@
 <template>
-  <div class="w-full h-full relative">
-    <VueFlow v-model:nodes="nodes" v-model:edges="edges" :node-types="nodeTypes" :default-viewport="viewport"
+  <div ref="surface" class="w-full h-full relative">
+    <VueFlow :id="flowId" :delete-key-code="null" v-model:nodes="nodes" v-model:edges="edges" :node-types="nodeTypes" :default-viewport="viewport"
       :snap-to-grid="true" :snap-grid="[15, 15]" :connection-mode="ConnectionMode.Loose"
-      fit-view-on-init class="canvas-flow" @nodes-change="onNodesChange"
+      :fit-view-on-init="!savedViewport" @viewport-change-end="saveViewport" class="canvas-flow" @nodes-change="onNodesChange"
       @edges-change="onEdgesChange" @connect="onConnect" @viewport-change="onViewportChange"
       @node-double-click="onNodeDoubleClick"
       @node-click="onNodeClick"
@@ -12,7 +12,48 @@
       <Controls />
       <MiniMap :node-color="miniMapNodeColor" :mask-color="'rgba(0,0,0,0.15)'" />
     </VueFlow>
+    <div v-if="canGroup || groupedSelection" class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 rounded-lg shadow bg-surface-elevated p-1">
+      <button v-if="canGroup" class="btn-secondary" @click="groupSelection">Group {{ getSelectedNodes.length }} items</button>
+      <button v-if="groupedSelection" class="btn-secondary" @click="ungroupSelection">Ungroup</button>
+    </div>
+    <template v-if="proposals">
+      <svg class="absolute inset-0 w-full h-full pointer-events-none z-10" aria-hidden="true">
+        <line v-for="line in previewLines" :key="line.id" v-bind="line" stroke="currentColor"
+          class="text-accent" stroke-width="2" stroke-dasharray="6 5" />
+      </svg>
+      <aside class="absolute right-3 top-3 z-20 max-h-[75%] w-72 max-w-[90%] overflow-auto bg-surface-elevated border border-border rounded-lg shadow-lg p-3 text-sm"
+        aria-label="Review connections" @keydown.esc.stop="proposals=null">
+        <h3 class="font-semibold mb-2">Connections · {{ chosen.length }} selected</h3>
+        <p v-if="!proposals.length" class="text-text-muted">No new connections between these entities.</p>
+        <label v-for="edge in proposals" :key="edge.id" class="flex items-start gap-2 py-2 border-b border-border">
+          <input type="checkbox" class="mt-1" :value="edge.id" v-model="chosen" />
+          <span>{{ findNode(edge.source)?.data.entityName }} → {{ findNode(edge.target)?.data.entityName }}
+            <small class="block text-text-muted">{{ edge.label }}</small></span>
+        </label>
+        <div class="mt-3 flex justify-end gap-2">
+          <button class="btn-secondary" @click="proposals=null">Cancel</button>
+          <button class="btn-primary" :disabled="!chosen.length" @click="confirmConnections">Add connections</button>
+        </div>
+      </aside>
+    </template>
 
+    <div v-if="framing" ref="overlay" class="absolute inset-0 z-30 overflow-hidden touch-none cursor-crosshair" tabindex="0"
+      role="group" aria-label="Select export area" @keydown.esc="framing=false" @pointerdown="startFrame" @pointermove="moveFrame" @pointerup="endFrame" @pointercancel="origin=null">
+      <div class="absolute border-2 border-accent pointer-events-none" :style="{left:frame.x+'px',top:frame.y+'px',width:frame.width+'px',height:frame.height+'px',boxShadow:'0 0 0 200vw #11182755'}"/>
+      <div class="absolute right-4 bottom-4 bg-surface-elevated shadow-lg border border-border rounded-lg px-4 py-3 flex flex-col gap-3 text-xs cursor-default max-w-[95%]" @pointerdown.stop>
+        <strong class="text-sm text-text-primary">Export frame</strong>
+        <span>Drag to resize · {{Math.round(frame.width*exportScale/viewport.zoom)}} × {{Math.round(frame.height*exportScale/viewport.zoom)}} px</span>
+        <label class="flex items-center justify-between gap-3">Scale
+          <select aria-label="Export scale" class="rounded bg-surface border border-border p-1" v-model.number="exportScale">
+            <option v-for="scale in [1,2,3]" :key="scale" :value="scale">{{scale}}×</option>
+          </select>
+        </label>
+        <label class="flex gap-2"><input type="checkbox" v-model="includeBackground" /> Include background</label>
+        <button :disabled="exporting" @click="framing=false">Cancel</button>
+        <button class="btn-secondary" :disabled="frame.width<8||frame.height<8||exporting" @click="exportAsImage(frame)">Export PNG</button>
+      </div>
+    </div>
+    <div v-if="exportError" role="alert" class="absolute bottom-1 left-4 text-xs bg-surface-elevated p-2 text-red-500 z-40">{{exportError}} <button @click="exportError=''">Dismiss</button></div>
     <!-- Edge toolbar -->
     <div v-if="selectedEdge" class="absolute top-3 left-1/2 -translate-x-1/2 z-20
       flex items-center gap-0.5 bg-surface-elevated border border-border rounded-lg shadow-lg px-1.5 py-1">
@@ -87,7 +128,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, markRaw, onMounted, onBeforeUnmount, provide, type CSSProperties, type Ref } from 'vue';
+import { usePane } from '../../composables/useWorkbench';
+import { nanoid } from 'nanoid';
+import { useId, shallowRef, ref, computed, watch, markRaw, onMounted, onBeforeUnmount, provide, type CSSProperties, type Ref } from 'vue';
 import { VueFlow, ConnectionMode, MarkerType, useVueFlow, type Node, type Edge, type Connection } from '@vue-flow/core';
 import { Background } from '@vue-flow/background';
 import { Controls } from '@vue-flow/controls';
@@ -110,11 +153,11 @@ import EntityGraphNode from './nodes/EntityGraphNode.vue';
 
 import type { CanvasData, CanvasEdgeData, CanvasNodeData, CanvasNodeType } from '../../types/canvas';
 import apiClient from '../../services/api';
-import { useResourceDirectory } from '../../services/resources/useResourceDirectory';
 import { type RelationshipData } from '../../services/relationships/useRelationships';
 
 const props = defineProps<{
   canvasData: CanvasData | null;
+  projectId?: number;
   pendingTool: { type: string; data: CanvasNodeData } | null;
 }>();
 
@@ -144,23 +187,33 @@ const viewport = ref({ x: 0, y: 0, zoom: 1 });
 let skipDataWatch = false;
 let internalChange = false;
 
-const { getSelectedNodes, getSelectedEdges, removeNodes, removeEdges, findNode } = useVueFlow();
-const { removeResource } = useResourceDirectory();
-
-const cleanupImageResource = (node: Node) => {
-  if (node.type !== 'image') return;
-  const src = node.data?.src as string;
-  if (!src) return;
-  const match = src.match(/\/resources\/(\d+)\/view/);
-  if (match) {
-    removeResource(match[1]).catch(() => {});
+const pane=usePane();
+const flowId='canvas-'+useId();
+const { addSelectedNodes, getSelectedNodes, getSelectedEdges, removeNodes, removeEdges, findNode, screenToFlowCoordinate } = useVueFlow({id:flowId});
+const groupedSelection = computed(() => getSelectedNodes.value.some(node => node.data.groupId));
+const canGroup = computed(() => getSelectedNodes.value.length > 1 && !groupedSelection.value);
+function groupSelection() {
+  if (!canGroup.value) return;
+  const groupId = nanoid();
+  for (const node of getSelectedNodes.value) node.data = { ...node.data, groupId };
+  emitChange();
+}
+function ungroupSelection() {
+  const groups = new Set(getSelectedNodes.value.map(node => node.data.groupId).filter(Boolean));
+  for (const node of nodes.value) {
+    if (groups.has(node.data.groupId)) delete node.data.groupId;
   }
-};
-
+  emitChange();
+}
+const savedViewport = ref(false);
+function saveViewport() {
+  if (!skipDataWatch && nodes.value.length) emitChange();
+}
+// A canvas node only references its source. Other canvases may still use it.
 const deleteNode = (nodeId: string) => {
   const node = findNode(nodeId);
   if (node) {
-    cleanupImageResource(node);
+
     removeNodes([node]);
     emitChange();
   }
@@ -173,117 +226,90 @@ const duplicateNode = (nodeId: string) => {
     id: `${original.type}-${Date.now()}`,
     type: original.type,
     position: { x: original.position.x + 30, y: original.position.y + 30 },
-    data: { ...original.data },
+    data: { ...original.data, groupId: undefined },
   };
   nodes.value = [...nodes.value, newNode];
   emitChange();
 };
 
-const fetchNeighborhood = (entityNames: string[]): Promise<RelationshipData> => {
-  const namesParam = entityNames.map(n => encodeURIComponent(n)).join(',');
-  return apiClient.get(`/relationships/neighborhood?names=${namesParam}`)
-    .then((response: { data: Partial<RelationshipData> }) => ({
-      entities: response.data?.entities || [],
-      relationships: response.data?.relationships || [],
-    }))
-    .catch((): RelationshipData => ({ entities: [], relationships: [] }));
-};
-
-function resolveEdgeEndpoints(
-  srcName: string,
-  tgtName: string,
-  nodeId: string,
-  sourceName: string,
-  nameToNodeId: Map<string, string>,
-): { fromNodeId: string; toNodeId: string } | null {
-  let fromNodeId: string | null = null;
-  let toNodeId: string | null = null;
-
-  // Only draw edges involving the source entity
-  if (srcName === sourceName && nameToNodeId.has(tgtName)) {
-    fromNodeId = nodeId;
-    toNodeId = nameToNodeId.get(tgtName)!;
-  } else if (tgtName === sourceName && nameToNodeId.has(srcName)) {
-    fromNodeId = nameToNodeId.get(srcName)!;
-    toNodeId = nodeId;
-  }
-
-  if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) return null;
-  return { fromNodeId, toNodeId };
+const proposals = shallowRef<Edge<CanvasEdgeData>[] | null>(null);
+const chosen = ref<string[]>([]);
+const previewLines = computed(() => {
+  const point = (id: string) => {
+    const node = findNode(id);
+    if (!node) return;
+    return {
+      x: (node.position.x + node.dimensions.width / 2) * viewport.value.zoom + viewport.value.x,
+      y: (node.position.y + node.dimensions.height / 2) * viewport.value.zoom + viewport.value.y,
+    };
+  };
+  return (proposals.value ?? []).flatMap(edge => {
+    const from = point(edge.source), to = point(edge.target);
+    return chosen.value.includes(edge.id) && from && to
+      ? [{ id: edge.id, x1: from.x, x2: to.x, y1: from.y, y2: to.y }] : [];
+  });
+});
+function connected(a: string, b: string) {
+  return edges.value.some(e => (e.source === a && e.target === b) || (e.source === b && e.target === a));
 }
-
-function addRelationshipEdges(
-  relationships: RelationshipData['relationships'],
-  nodeId: string,
-  sourceName: string,
-  nameToNodeId: Map<string, string>,
-): number {
-  let added = 0;
-  for (const rel of relationships) {
-    const srcName = String(rel.source).toLowerCase();
-    const tgtName = String(rel.target).toLowerCase();
-    const label = (rel.predicate || '').replaceAll('_', ' ');
-
-    const endpoints = resolveEdgeEndpoints(srcName, tgtName, nodeId, sourceName, nameToNodeId);
-    if (!endpoints) continue;
-
-    const { fromNodeId, toNodeId } = endpoints;
-    const edgeExists = edges.value.some(e =>
-      (e.source === fromNodeId && e.target === toNodeId) ||
-      (e.source === toNodeId && e.target === fromNodeId)
-    );
-    if (edgeExists) continue;
-
-    edges.value = [...edges.value, {
-      id: `rel-${fromNodeId}-${toNodeId}-${Date.now()}-${added}`,
-      source: fromNodeId,
-      target: toNodeId,
-      type: 'smoothstep',
-      label,
+function confirmConnections() {
+  for (const edge of proposals.value ?? []) {
+    if (chosen.value.includes(edge.id) && findNode(edge.source) && findNode(edge.target) && !connected(edge.source, edge.target)) {
+      edges.value = [...edges.value, edge];
+    }
+  }
+  proposals.value = null;
+  emitChange();
+}
+let lookup = 0;
+async function drawRelationships(nodeId: string) {
+  const entities = nodes.value.filter(n => n.type === 'entityGraph' && n.data.entityName);
+  if (entities.length < 2) return;
+  const current = ++lookup;
+  const names = entities.map(n => encodeURIComponent(String(n.data.entityName))).join(',');
+  const useIds = entities.every(n => n.data.entityId != null);
+  const scope = props.projectId ? 'project/' + props.projectId : 'all';
+  const url = useIds ? '/relationships/' + scope : '/relationships/neighborhood?names=' + names
+    + (props.projectId ? '&projectId=' + props.projectId : '');
+  const endpoint = (key: number | string) => {
+    const matches = entities.filter(node => useIds
+      ? String(node.data.entityId) === String(key)
+      : node.data.entityName?.toLowerCase() === String(key).toLowerCase());
+    return matches.length === 1 ? matches[0].id : undefined;
+  };
+  const candidates: Edge<CanvasEdgeData>[] = [];
+  const pairs = new Set<string>();
+  const response = await apiClient.get<RelationshipData>(url).catch((): null => null);
+  if (current !== lookup || !findNode(nodeId)) return;
+  for (const rel of response?.data?.relationships ?? []) {
+    const source = endpoint(rel.source), target = endpoint(rel.target);
+    if (!source || !target || source === target || (source !== nodeId && target !== nodeId)) continue;
+    const pair = JSON.stringify([source, target].sort());
+    if (pairs.has(pair) || connected(source, target)) continue;
+    pairs.add(pair);
+    candidates.push({
+      id: 'rel-' + nanoid(), source, target, type: 'smoothstep',
+      label: rel.predicate.replaceAll('_', ' '),
       data: { arrow: true, color: '#6366f1' },
       style: { '--canvas-edge-color': '#6366f1' },
       markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: '#6366f1' },
-    }];
-    added++;
+    });
   }
-
-  return added;
+  proposals.value = candidates;
+  chosen.value = candidates.map(edge => edge.id);
 }
-
-const drawRelationships = async (nodeId: string) => {
-  const sourceNode = findNode(nodeId);
-  if (sourceNode?.type !== 'entityGraph') return;
-
-  const entityName = sourceNode.data.entityName;
-  if (!entityName) return;
-
-  // All entity nodes on canvas (including source)
-  const allEntityNodes = nodes.value.filter(n => n.type === 'entityGraph' && n.data.entityName);
-  const otherEntityNodes = allEntityNodes.filter(n => n.id !== nodeId);
-  if (!otherEntityNodes.length) return;
-
-  sourceNode.data = { ...sourceNode.data, _relLoading: true };
-
-  try {
-    // Query neighborhood for all entity names on canvas
-    const allNames = allEntityNodes.map(n => n.data.entityName as string);
-    const result = await fetchNeighborhood(allNames);
-    const relationships = result.relationships || [];
-
-    const nameToNodeId = new Map(allEntityNodes.map(node => [String(node.data.entityName).toLowerCase(), node.id]));
-    const added = addRelationshipEdges(relationships, nodeId, String(entityName).toLowerCase(), nameToNodeId);
-    if (added > 0) emitChange();
-  } finally {
-    const sn = findNode(nodeId);
-    if (sn) sn.data = { ...sn.data, _relLoading: false };
-  }
-};
 
 provide('canvasDeleteNode', deleteNode);
 provide('canvasDuplicateNode', duplicateNode);
 provide('canvasDrawRelationships', drawRelationships);
 
 const onKeyDown = (e: KeyboardEvent) => {
+  if (proposals.value) {
+    if (e.key === 'Escape') proposals.value = null;
+    return;
+  }
+  if(framing.value)return;
+  if ((pane && !pane.active()) || document.querySelector('dialog[open]')) return;
   if (e.key === 'Delete' || e.key === 'Backspace') {
     const target = e.target as HTMLElement;
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
@@ -293,7 +319,7 @@ const onKeyDown = (e: KeyboardEvent) => {
     if (selectedNodes.length > 0 || selectedEdges.length > 0) {
       e.preventDefault();
       if (selectedNodes.length > 0) {
-        selectedNodes.forEach(cleanupImageResource);
+
         removeNodes(selectedNodes);
       }
       if (selectedEdges.length > 0) removeEdges(selectedEdges);
@@ -341,7 +367,8 @@ watch(() => props.canvasData, (data) => {
       };
     });
     if (data.viewport) {
-      viewport.value = data.viewport;
+      viewport.value = { ...data.viewport };
+      savedViewport.value = Boolean(data.viewport.x || data.viewport.y || data.viewport.zoom !== 1);
     }
     setTimeout(() => { skipDataWatch = false; }, 0);
   }
@@ -403,6 +430,10 @@ const onConnect = (connection: Connection) => {
 };
 
 const onNodeClick = ({ node }: { node: Node }) => {
+  if (node.data.groupId) {
+    addSelectedNodes(nodes.value.filter(n => n.data.groupId === node.data.groupId)
+      .map(n => findNode(n.id)!).filter(Boolean));
+  }
   emit('node-selected', { id: node.id, type: node.type as string, data: node.data });
 };
 
@@ -428,14 +459,14 @@ const edgeColorPos = computed(() => {
   return { top: '52px', left: '50%', transform: 'translateX(-50%)' };
 });
 
-const buildEdgeStyle = (data: CanvasEdgeData | undefined) => {
+function buildEdgeStyle(data: CanvasEdgeData | undefined) {
   const color = data?.color || '#94a3b8';
   const dashed = data?.dashed;
   return {
     '--canvas-edge-color': color,
     ...(dashed ? { strokeDasharray: '6 4' } : {}),
   };
-};
+}
 
 const updateEdgeProp = (prop: string, value: string | boolean) => {
   if (!selectedEdge.value) return;
@@ -561,7 +592,7 @@ const addNode = (type: string, data: CanvasNodeData = {}, style?: CSSProperties)
   emitChange();
 };
 
-const { screenToFlowCoordinate } = useVueFlow();
+
 
 const onPaneClick = (event: MouseEvent) => {
   emit('node-selected', null);
@@ -586,17 +617,43 @@ const miniMapNodeColor = (node: Node) => {
   }
 };
 
-const exportAsImage = async () => {
-  const { toPng } = await import('html-to-image');
-  const el = document.querySelector('.canvas-flow .vue-flow__viewport') as HTMLElement;
-  if (!el) return;
-
-  // Hide UI elements during export
-  const controls = document.querySelector('.canvas-flow .vue-flow__controls') as HTMLElement;
-  const minimap = document.querySelector('.canvas-flow .vue-flow__minimap') as HTMLElement;
-  if (controls) controls.style.display = 'none';
-  if (minimap) minimap.style.display = 'none';
-
+const surface=ref<HTMLElement>(),overlay=ref<HTMLElement>(),framing=ref(false),exporting=ref(false),exportError=ref('');
+const frame=ref({x:0,y:0,width:0,height:0});
+const origin=ref<{x:number;y:number}|null>(null);
+const exportScale=ref(1),includeBackground=ref(true);
+function selectFrame(){
+  const el=surface.value;
+  if(!el)return;
+  framing.value=true;
+  frame.value={x:24,y:24,width:Math.max(0,el.clientWidth-48),height:Math.max(0,el.clientHeight-96)};
+  requestAnimationFrame(()=>overlay.value?.focus());
+}
+function point(e:PointerEvent){
+  const box=overlay.value!.getBoundingClientRect();
+  return {x:Math.round(Math.max(0,Math.min(box.width,e.clientX-box.left))),y:Math.round(Math.max(0,Math.min(box.height,e.clientY-box.top)))};
+}
+function startFrame(e:PointerEvent){
+  if(e.button!==0||exporting.value)return;
+  overlay.value!.setPointerCapture(e.pointerId);
+  origin.value=point(e);
+}
+function moveFrame(e:PointerEvent){
+  const a=origin.value;
+  if(!a)return;
+  const b=point(e);
+  frame.value={x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),width:Math.abs(a.x-b.x),height:Math.abs(a.y-b.y)};
+}
+function endFrame(e:PointerEvent){
+  moveFrame(e);origin.value=null;
+}
+const exportAsImage = async (area?:typeof frame.value) => {
+  const root=surface.value;
+  const el=root?.querySelector<HTMLElement>('.canvas-flow .vue-flow__transformationpane');
+  if(!el||!root||exporting.value)return;
+  exportError.value='';
+  exporting.value=true;
+  const pixelRatio=area?exportScale.value/Math.max(0.01,viewport.value.zoom):1;
+  const rect=area??{x:0,y:0,width:root.clientWidth,height:root.clientHeight};
   // Inline edge styles so html-to-image renders them correctly
   const edgePaths = el.querySelectorAll('.vue-flow__edge-path');
   const originalStyles: { el: SVGElement; style: string }[] = [];
@@ -619,8 +676,16 @@ const exportAsImage = async () => {
   });
 
   try {
+    if (rect.width * rect.height * pixelRatio ** 2 > 32000000 || Math.max(rect.width,rect.height)*pixelRatio > 16384) {
+      exportError.value='Choose a smaller area or scale.';
+      return;
+    }
+    const {toPng}=await import('html-to-image');
+    const transform=getComputedStyle(el).transform;
     const dataUrl = await toPng(el, {
-      backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--color-surface-base')?.trim() || '#f8fafc',
+      width:rect.width,height:rect.height,pixelRatio,
+      style:{transformOrigin:'0 0',transform:'translate(-'+rect.x+'px,-'+rect.y+'px) '+(transform==='none'?'':transform)},
+      backgroundColor: area && !includeBackground.value ? undefined : getComputedStyle(document.documentElement).getPropertyValue('--color-surface-base')?.trim() || '#f8fafc',
       filter: (node) => {
         if (node instanceof HTMLElement) {
           if (node.classList?.contains('vue-flow__handle')) return false;
@@ -631,19 +696,22 @@ const exportAsImage = async () => {
     });
 
     const link = document.createElement('a');
-    link.download = 'canvas.png';
+    link.download = area?'canvas-frame.png':'canvas.png';
     link.href = dataUrl;
     link.click();
+    framing.value=false;
+  } catch {
+    exportError.value='Image export failed. Please try again.';
   } finally {
+    exporting.value=false;
     // Restore original styles and markers
     originalStyles.forEach(({ el: svgEl, style }) => svgEl.setAttribute('style', style));
     originalMarkers.forEach(({ el: svgEl, marker }) => svgEl.setAttribute('marker-end', marker));
-    if (controls) controls.style.display = '';
-    if (minimap) minimap.style.display = '';
+
   }
 };
 
-defineExpose({ addNode, updateNodeData, exportAsImage });
+defineExpose({ addNode, updateNodeData, selectFrame, exportAsImage });
 </script>
 
 <style>

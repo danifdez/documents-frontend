@@ -1,30 +1,20 @@
 <template>
-  <div class="h-full overflow-y-auto px-6 py-6">
-    <!-- Tabs -->
-    <div class="flex items-center gap-6 mb-6 border-b border-border">
-      <button @click="activeTab = 'users'"
-        :class="['pb-2 text-sm font-medium transition-colors cursor-pointer', activeTab === 'users' ? 'text-accent border-b-2 border-accent' : 'text-text-muted hover:text-text-secondary']">
-        Users
-      </button>
-      <button @click="activeTab = 'groups'"
-        :class="['pb-2 text-sm font-medium transition-colors cursor-pointer', activeTab === 'groups' ? 'text-accent border-b-2 border-accent' : 'text-text-muted hover:text-text-secondary']">
-        Groups
-      </button>
-    </div>
-
+  <div class="h-full overflow-y-auto bg-surface-elevated md:grid md:grid-cols-[clamp(220px,20vw,340px)_minmax(0,1fr)]">
+    <aside class="p-5 bg-surface border-r border-border">
+      <h1 class="page-title mb-5">Administration</h1>
+      <SegmentedControl vertical v-model="activeTab" :options="[{value:'users',label:'Users'},{value:'groups',label:'Groups'}]" />
+    </aside>
+    <div class="p-6 min-w-0">
     <!-- ═══ USERS TAB ═══ -->
-    <div v-if="activeTab === 'users'">
-      <div class="flex items-center justify-between mb-6">
-        <h1 class="text-xl font-semibold text-text-primary">Users</h1>
-        <button @click="showCreateModal = true"
-          class="px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent/90 transition-colors cursor-pointer">
-          Create User
-        </button>
-      </div>
+    <div v-if="activeTab === 'users' && !showCreateModal && !editingUser">
+      <ListToolbar title="Users" heading="h1" :count="visibleUsers.length" placeholder="Search users or groups" v-model="userQuery">
+        <Button @click="showCreateModal = true">Create User</Button>
+      </ListToolbar>
 
       <div v-if="isLoading" class="text-text-muted text-sm">Loading users...</div>
 
-      <div v-else class="border border-border rounded-lg overflow-hidden">
+      <p v-else-if="!visibleUsers.length" class="text-text-muted">No matching users</p>
+      <div v-else class="border border-border rounded-lg overflow-auto">
         <table class="w-full">
           <thead class="bg-surface">
             <tr class="text-left text-xs font-medium text-text-muted uppercase tracking-wider">
@@ -37,7 +27,7 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="u in users" :key="u.id" class="hover:bg-surface-hover transition-colors">
+            <tr v-for="u in visibleUsers" :key="u.id" class="hover:bg-surface-hover transition-colors">
               <td class="px-4 py-3 text-sm text-text-primary font-medium">{{ u.username }}</td>
               <td class="px-4 py-3 text-sm text-text-secondary">{{ u.displayName || '-' }}</td>
               <td class="px-4 py-3 text-sm text-text-secondary">{{ getGroupName(u.groupId) }}</td>
@@ -62,14 +52,10 @@
     </div>
 
     <!-- ═══ GROUPS TAB ═══ -->
-    <div v-if="activeTab === 'groups'">
-      <div class="flex items-center justify-between mb-6">
-        <h1 class="text-xl font-semibold text-text-primary">Permission Groups</h1>
-        <button @click="showGroupModal = true"
-          class="px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent/90 transition-colors cursor-pointer">
-          Create Group
-        </button>
-      </div>
+    <div v-if="activeTab === 'groups' && !showGroupModal && !editingGroup">
+      <ListToolbar title="Permission Groups" heading="h1" :count="visibleGroups.length" placeholder="Search groups" v-model="groupQuery">
+        <Button @click="showGroupModal = true">Create Group</Button>
+      </ListToolbar>
 
       <div v-if="isLoadingGroups" class="text-text-muted text-sm">Loading groups...</div>
 
@@ -77,8 +63,9 @@
         No groups created yet. Groups let you define a set of permissions and assign them to multiple users at once.
       </div>
 
+      <p v-else-if="!visibleGroups.length" class="text-text-muted">No matching groups</p>
       <div v-else class="grid gap-4">
-        <div v-for="g in groups" :key="g.id"
+        <div v-for="g in visibleGroups" :key="g.id"
           class="border border-border rounded-lg p-4 hover:bg-surface-hover transition-colors">
           <div class="flex items-start justify-between mb-2">
             <div>
@@ -105,9 +92,9 @@
     </div>
 
     <!-- ═══ CREATE / EDIT USER MODAL ═══ -->
-    <div v-if="showCreateModal || editingUser" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" @click.self="closeModal"
+    <div v-if="showCreateModal || editingUser" class="max-w-4xl" @click.self="closeModal"
         @keydown.esc.stop="closeModal">
-      <div class="bg-surface border border-border rounded-2xl shadow-xl w-full max-w-md p-6">
+      <div class="w-full">
         <h2 class="text-lg font-semibold text-text-primary mb-4">
           {{ editingUser ? 'Edit User' : 'Create User' }}
         </h2>
@@ -132,7 +119,7 @@
 
           <div v-if="!form.groupId">
             <div class="block text-sm font-medium text-text-secondary mb-2">Permissions</div>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <label v-for="perm in allPermissions" :key="perm" class="flex items-center gap-2 text-sm text-text-secondary cursor-pointer">
                 <input type="checkbox" v-model="form.permissions[perm]" class="rounded border-border accent-accent" />
                 {{ perm }}
@@ -148,7 +135,7 @@
             {{ formError }}
           </div>
 
-          <div class="flex justify-end gap-3 mt-2">
+          <div class="flex gap-3 mt-4 border-t border-border pt-4">
             <button type="button" @click="closeModal"
               class="px-4 py-2 rounded-lg border border-border text-sm text-text-secondary hover:bg-surface-hover transition-colors cursor-pointer">
               Cancel
@@ -163,9 +150,9 @@
     </div>
 
     <!-- ═══ CREATE / EDIT GROUP MODAL ═══ -->
-    <div v-if="showGroupModal || editingGroup" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" @click.self="closeGroupModal"
+    <div v-if="showGroupModal || editingGroup" class="max-w-4xl" @click.self="closeGroupModal"
         @keydown.esc.stop="closeGroupModal">
-      <div class="bg-surface border border-border rounded-2xl shadow-xl w-full max-w-md p-6">
+      <div class="w-full">
         <h2 class="text-lg font-semibold text-text-primary mb-4">
           {{ editingGroup ? 'Edit Group' : 'Create Group' }}
         </h2>
@@ -176,7 +163,7 @@
 
           <div>
             <div class="block text-sm font-medium text-text-secondary mb-2">Permissions</div>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <label v-for="perm in allPermissions" :key="perm" class="flex items-center gap-2 text-sm text-text-secondary cursor-pointer">
                 <input type="checkbox" v-model="groupForm.permissions[perm]" class="rounded border-border accent-accent" />
                 {{ perm }}
@@ -192,7 +179,7 @@
             {{ groupFormError }}
           </div>
 
-          <div class="flex justify-end gap-3 mt-2">
+          <div class="flex gap-3 mt-4 border-t border-border pt-4">
             <button type="button" @click="closeGroupModal"
               class="px-4 py-2 rounded-lg border border-border text-sm text-text-secondary hover:bg-surface-hover transition-colors cursor-pointer">
               Cancel
@@ -205,12 +192,16 @@
         </form>
       </div>
     </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { getResponseError } from '../utils/errorDetails';
-import { useId, ref, onMounted, reactive } from 'vue';
+import Button from '../components/ui/Button.vue';
+import SegmentedControl from '../components/ui/SegmentedControl.vue';
+import ListToolbar from '../components/ui/ListToolbar.vue';
+import { computed, useId, ref, onMounted, reactive, watch } from 'vue';
 import FormField from '../components/ui/FormField.vue';
 import { useUsers, type User, type UserPayload } from '../services/users/useUsers';
 import { usePermissionGroups, type PermissionGroup } from '../services/permission-groups/usePermissionGroups';
@@ -234,6 +225,10 @@ const allPermissions = [
 ];
 
 const activeTab = ref<'users' | 'groups'>('users');
+watch(activeTab, () => {
+  closeModal();
+  closeGroupModal();
+});
 
 // ── Users state ──
 const users = ref<User[]>([]);
@@ -253,6 +248,14 @@ const form = reactive({
 
 // ── Groups state ──
 const groups = ref<PermissionGroup[]>([]);
+const userQuery=ref('');
+const groupQuery=ref('');
+const visibleUsers=computed(()=>users.value.filter(user=>
+  [user.username,user.displayName,getGroupName(user.groupId)].some(value=>
+    value?.toLowerCase().includes(userQuery.value.trim().toLowerCase()))));
+const visibleGroups=computed(()=>groups.value.filter(group=>
+  [group.name,group.description].some(value=>
+    value?.toLowerCase().includes(groupQuery.value.trim().toLowerCase()))));
 const isLoadingGroups = ref(false);
 const showGroupModal = ref(false);
 const editingGroup = ref<PermissionGroup | null>(null);

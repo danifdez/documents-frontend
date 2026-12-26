@@ -4,6 +4,8 @@ import apiClient from '../api';
 
 export interface StoredMark {
     id: string;
+    sourcePage?: number;
+    position?:number;
     content: string;
     type?: MarkType;
 }

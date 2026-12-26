@@ -42,6 +42,10 @@ export function renderTimelinePreview<T extends TimelineEvent>(
 ): string | null {
   if (!evts.length) return null;
 
+  const dark = document.documentElement.classList.contains('dark');
+  const background = dark ? '#15171d' : '#ffffff';
+  const border = dark ? '#434852' : '#cbd5e1';
+
   // Dynamic sizing
   const cardW = 180;
   const cardH = 68;
@@ -76,7 +80,7 @@ export function renderTimelinePreview<T extends TimelineEvent>(
   if (!ctx) return null;
   ctx.scale(dpr, dpr);
 
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = background;
   ctx.fillRect(0, 0, W, H);
 
   const axisY = H / 2 + 10;
@@ -127,7 +131,7 @@ export function renderTimelinePreview<T extends TimelineEvent>(
         ctx.globalAlpha = 0.25;
         ctx.fillRect(x1, padTop, x2 - x1, H - padTop - padBot);
         ctx.globalAlpha = 1;
-        ctx.fillStyle = '#475569';
+        ctx.fillStyle = dark ? '#e2e8f0' : '#475569';
         ctx.font = 'bold 11px system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(ep.name, x1 + 6, padTop + 16);
@@ -138,7 +142,7 @@ export function renderTimelinePreview<T extends TimelineEvent>(
 
   function drawAxis() {
     // Axis line (with breaks)
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = border;
     ctx.lineWidth = 2;
     if (breakPositions.length === 0) {
       ctx.beginPath();
@@ -166,7 +170,7 @@ export function renderTimelinePreview<T extends TimelineEvent>(
       for (const bp of breakPositions) {
         const bx = bp.x - breakW / 2;
         const zh = 8;
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = background;
         ctx.fillRect(bx - 2, axisY - zh - 4, breakW + 4, zh * 2 + 8);
 
         ctx.strokeStyle = '#94a3b8';
@@ -188,7 +192,7 @@ export function renderTimelinePreview<T extends TimelineEvent>(
     ctx.fillStyle = '#94a3b8';
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = border;
     ctx.lineWidth = 1;
     // Use evenly-spaced ticks based on compressed range
     const tickCount = Math.min(10, Math.max(4, Math.floor((usableW + axisBreaks.length * breakW) / 140)));
@@ -250,7 +254,7 @@ export function renderTimelinePreview<T extends TimelineEvent>(
         : axisY + gap + row * (cardH + 8);
 
       // Connector line
-      ctx.strokeStyle = '#d1d5db';
+      ctx.strokeStyle = border;
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -274,7 +278,7 @@ export function renderTimelinePreview<T extends TimelineEvent>(
       ctx.arc(x, axisY, 6, 0, Math.PI * 2);
       ctx.fillStyle = color;
       ctx.fill();
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = background;
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
@@ -285,8 +289,8 @@ export function renderTimelinePreview<T extends TimelineEvent>(
       ctx.fill();
 
       // Card background
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#e5e7eb';
+      ctx.fillStyle = dark ? '#252934' : background;
+      ctx.strokeStyle = border;
       ctx.lineWidth = 1;
       roundRect(ctx, cardX, cardY, cardW, cardH, 8);
       ctx.fill();
@@ -301,18 +305,18 @@ export function renderTimelinePreview<T extends TimelineEvent>(
       const textX = cardX + 12;
       const textW = cardW - 20;
 
-      ctx.fillStyle = '#6b7280';
+      ctx.fillStyle = dark ? '#c1c8d6' : '#6b7280';
       ctx.font = '10px system-ui, sans-serif';
       ctx.textAlign = 'left';
       const dateLabel = formatDate(ev.date) + (ev.endDate ? '  —  ' + formatDate(ev.endDate) : '');
       ctx.fillText(truncText(ctx, dateLabel, textW), textX, cardY + 16);
 
-      ctx.fillStyle = '#111827';
+      ctx.fillStyle = dark ? '#f3f4f6' : '#111827';
       ctx.font = 'bold 13px system-ui, sans-serif';
       ctx.fillText(truncText(ctx, label(ev), textW), textX, cardY + 34);
 
       if (ev.description) {
-        ctx.fillStyle = '#6b7280';
+        ctx.fillStyle = dark ? '#c1c8d6' : '#6b7280';
         ctx.font = '11px system-ui, sans-serif';
         ctx.fillText(truncText(ctx, ev.description, textW), textX, cardY + 50);
       }

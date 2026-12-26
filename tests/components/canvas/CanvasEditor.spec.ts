@@ -110,6 +110,20 @@ describe('canvas editor state and toolbar', () => {
     const draw = await screen.findByTitle('Draw relationships with other entities on canvas');
     await fireEvent.click(draw);
     expect(api.get).toHaveBeenCalledWith('/relationships/neighborhood?names=Ada%20Rivers,City%20Museum,Berlin');
+    const review = await screen.findByRole('complementary', { name: 'Review connections' });
+    const checkboxes = review.querySelectorAll('input');
+    expect(checkboxes.length).toBe(2);
+    await fireEvent.click(checkboxes[1]);
+    expect(screen.getByText('Connections · 1 selected')).toBeTruthy();
+    await fireEvent.click(screen.getByText('Cancel'));
+    expect(flow.findEdge('seed')).toBeTruthy();
+    expect(view!.emitted<[CanvasData]>('canvas-change')?.some(([state]) => state.edges.length > 1) ?? false).toBe(false);
+    await fireEvent.click(draw);
+    await fireEvent.click((await screen.findAllByRole('checkbox'))[1]);
+    await fireEvent.click(screen.getByText('Add connections'));
+    expect(lastUpdate()?.edges).toHaveLength(2);
+    await fireEvent.click(draw);
+    await fireEvent.click(await screen.findByText('Add connections'));
     await waitFor(() => expect(lastUpdate()?.edges).toHaveLength(3));
     expect(lastUpdate()?.edges).toContainEqual(expect.objectContaining({
       source: 'ada', target: 'museum', label: 'collaborated with', data: { arrow: true, color: '#6366f1' },
@@ -119,7 +133,26 @@ describe('canvas editor state and toolbar', () => {
     expect(lastUpdate()?.edges).toHaveLength(3);
   });
 
-  it('ignores Delete while typing and removes the selected image and its attached resource from the board', async () => {
+  it('groups three images and ungroups without changing links, source IDs or viewport', async () => {
+    const photos = nodes.slice(0, 3).map((node, i) => ({
+      ...node, type: 'image' as const, data: { src: '/resources/' + (24+i) + '/view', resourceId: 24+i },
+    }));
+    const { flow } = await openCanvas({ ...board, nodes: photos });
+    flow.addSelectedNodes(photos.map(photo => flow.findNode(photo.id)!));
+    await fireEvent.click(await screen.findByText('Group 3 items'));
+    const grouped = lastUpdate()!;
+    const group = grouped.nodes[0].data.groupId;
+    expect(group).toBeTruthy();
+    expect(grouped.nodes.every(n => n.data.groupId === group)).toBe(true);
+    await fireEvent.click(await screen.findByText('Ungroup'));
+    const separated = lastUpdate()!;
+    expect(separated.nodes.map(n => n.data.groupId)).toEqual([undefined, undefined, undefined]);
+    expect(separated.nodes.map(n => n.data.resourceId)).toEqual([24, 25, 26]);
+    expect(separated.edges).toEqual(grouped.edges);
+    expect(separated.viewport).toEqual(grouped.viewport);
+  });
+
+  it('ignores Delete while typing and removes the selected node without deleting its source', async () => {
     const { flow } = await openCanvas();
     flow.addSelectedNodes([flow.findNode('cover')!]);
     const input = document.createElement('input');
@@ -132,7 +165,7 @@ describe('canvas editor state and toolbar', () => {
       input.remove();
     }
     await fireEvent.keyDown(document.body, { key: 'Delete' });
-    expect(api.delete).toHaveBeenCalledExactlyOnceWith('/resources/24');
+    expect(api.delete).not.toHaveBeenCalled();
     await waitFor(() => expect(flow.findNode('cover')).toBeUndefined());
     expect(lastUpdate()?.edges).toHaveLength(1);
   });

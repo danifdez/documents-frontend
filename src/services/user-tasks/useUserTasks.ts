@@ -56,7 +56,7 @@ export function useUserTasks() {
         }
     };
 
-    const createTask = async (data: Partial<UserTask>) => {
+    const createTask = async (data: Partial<UserTask> & { projectId?: number }) => {
         try {
             const response = await apiClient.post('/user-tasks', data);
             return response.data;
@@ -97,5 +97,9 @@ export function useUserTasks() {
         createTask,
         updateTask,
         deleteTask,
+        async removeCompleted(id: number, projectId: number | null) {
+            const result = await apiClient.delete('/user-tasks/completed/' + (projectId ?? 'workspace') + '/' + id);
+            return result.data?.deleted === true;
+        },
     };
 }

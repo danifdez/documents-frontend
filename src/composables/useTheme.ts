@@ -58,3 +58,17 @@ export function useTheme() {
     setTheme,
   };
 }
+
+// Canvas previews need to repaint when the application changes theme.
+export function watchThemeClass(repaint: () => void) {
+  const root = document.documentElement;
+  let dark = root.classList.contains('dark');
+  const observer = new MutationObserver(() => {
+    const current = root.classList.contains('dark');
+    if (dark === current) return;
+    dark = current;
+    repaint();
+  });
+  observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+  onUnmounted(() => observer.disconnect());
+}

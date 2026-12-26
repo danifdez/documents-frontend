@@ -49,6 +49,7 @@
 
 <script setup lang="ts">
 import type { CanvasNodeData } from '../../../types/canvas';
+import { watchThemeClass } from '../../../composables/useTheme';
 import { renderTimelinePreview } from '../../../services/timelines/renderTimelinePreview';
 import type { TimelineEvent, TimelineEpoch } from '../../../types/timeline';
 import { getErrorMessage } from '../../../utils/errorDetails';
@@ -121,6 +122,7 @@ const loadTimeline = async () => {
   }
 };
 
+watchThemeClass(renderImage);
 function renderImage() {
   timelineImage.value = renderTimelinePreview(sortedEvents.value, epochs.value, 520,
     event => event.title || event.label || '');

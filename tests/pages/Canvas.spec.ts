@@ -157,7 +157,7 @@ describe('canvas references', () => {
     expect(matches).toHaveLength(2);
     expect(matches[0].classList.contains('ring-accent')).toBe(true);
 
-    await fireEvent.click(button('Add'));
+    await fireEvent.click(button('Insert file'));
     await savedNode('docRef', { docId: 16, sourceName: 'Field notes', title: 'Field notes' });
   });
 
@@ -166,7 +166,7 @@ describe('canvas references', () => {
     await fireEvent.click(screen.getByTitle('Resource Reference'));
     await fireEvent.click(await screen.findByRole('button', { name: /Audit report/ }));
     expect(await screen.findByText('Property records')).toBeTruthy();
-    await fireEvent.click(button('Add'));
+    await fireEvent.click(button('Insert file'));
     await savedNode('resourceRef', { resourceId: 31, sourceName: 'Audit report', title: 'Audit report' });
   });
 
@@ -248,7 +248,7 @@ describe('canvas references', () => {
     for (const title of ['Chart', 'Timeline', 'Entity Graph']) expect(screen.queryByTitle(title)).toBeNull();
     await fireEvent.click(screen.getByTitle('Export as image'));
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
-    expect(toPng).toHaveBeenCalledWith(container.querySelector('.vue-flow__viewport'), expect.any(Object));
+    expect(toPng).toHaveBeenCalledWith(container.querySelector('.vue-flow__transformationpane'), expect.objectContaining({pixelRatio:1}));
   });
 });
 
@@ -289,7 +289,8 @@ describe('editing canvas contents', () => {
     selection.removeAllRanges();
     selection.addRange(range);
     try {
-      await fireEvent.click(button('Add'));
+      await fireEvent.mouseUp(selected);
+      await fireEvent.click(button('Insert excerpt'));
       await savedNode('docRef', { docId: doc.id, title: 'Manuscripts were catalogued.', sourceName: doc.name });
     } finally {
       selection.removeAllRanges();

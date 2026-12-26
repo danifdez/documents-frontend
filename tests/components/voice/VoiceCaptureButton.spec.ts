@@ -121,6 +121,18 @@ describe('push-to-talk voice capture', () => {
     expect(unsubscribeQueued).toHaveBeenCalledOnce();
   });
 
+  it('records while Space is held and releases the microphone on blur', async () => {
+    render(VoiceCaptureButton);
+    const button = screen.getByRole('button', { name: 'Start dictation' });
+    await fireEvent.keyDown(button, { key: ' ' });
+    await screen.findByRole('button', { name: 'Stop dictation' });
+    await fireEvent.keyDown(button, { key: ' ', repeat: true });
+    expect(requestMicrophone).toHaveBeenCalledOnce();
+    await fireEvent.blur(button);
+    await waitFor(() => expect(trackStop).toHaveBeenCalledOnce());
+    expect(driver.stop).toHaveBeenCalledOnce();
+  });
+
   it('does not open the microphone while disabled', async () => {
     render(VoiceCaptureButton, { props: { disabled: true } });
     expect((screen.getByRole('button', { name: 'Start dictation' }) as HTMLButtonElement).disabled).toBe(true);

@@ -72,6 +72,7 @@ describe('dataset record table', () => {
     expect(screen.getByTitle('Extracting...')).toBeTruthy();
     expect(screen.getAllByTitle('Unreadable file').length).toBeGreaterThan(0);
     expect(screen.getByTitle('Pending extraction')).toBeTruthy();
+    expect(screen.getByText('Map').closest('tr')?.textContent).not.toContain('not found');
     expect(screen.getByText('Showing 4 of 8 records')).toBeTruthy();
     const summary = screen.getByText('Sum:').closest('td')!;
     expect(summary.textContent).toContain('13');
@@ -79,6 +80,9 @@ describe('dataset record table', () => {
     await fireEvent.click(screen.getByRole('columnheader', { name: /Count.*↓/ }));
     expect(table.emitted('sort')).toEqual([['count']]);
     await fireEvent.click(button('Prev'));
+    expect((button('Next') as HTMLButtonElement).disabled).toBe(true);
+    await table.setProps({ total: 9 });
+    expect((button('Next') as HTMLButtonElement).disabled).toBe(false);
     await fireEvent.click(button('Next'));
     expect(table.emitted('page')).toEqual([[1], [3]]);
 
@@ -127,6 +131,14 @@ describe('dataset record table', () => {
     expect(table.emitted('inlineUpdate')).toHaveLength(1);
   });
 
+  it('keeps ambiguous and missing keys visible without opening an arbitrary row', async () => {
+    api.post.mockResolvedValueOnce({ data: { 'A-7': null } });
+    await openTable();
+    expect(await screen.findAllByText('Multiple matches')).toHaveLength(2);
+    expect(screen.getByText('No match').parentElement?.textContent).toContain('absent');
+    expect(screen.queryByRole('button', { name: /A-7|absent/ })).toBeNull();
+  });
+
   it('resolves distinct linked values together and opens the source record using its display schema', async () => {
     await openTable();
     const linked = await screen.findAllByRole('button', { name: 'Manuscript collection' });
@@ -141,6 +153,16 @@ describe('dataset record table', () => {
     expect(popup.getByRole('cell', { name: 'Manuscript collection' })).toBeTruthy();
     await fireEvent.click(button('Close cell details'));
     expect(screen.queryByRole('heading', { name: /Record #A-7/ })).toBeNull();
+  });
+
+  it('returns keyboard focus from extraction details to the originating cell', async () => {
+    await openTable();
+    const trigger = screen.getByTitle('Show extraction source');
+    trigger.focus();
+    await fireEvent.click(trigger);
+    expect(document.activeElement).toBe(button('Close cell details'));
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('shows the saved extraction quote and emits re-extraction for the selected cell and row', async () => {

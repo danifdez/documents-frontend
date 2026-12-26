@@ -1,10 +1,14 @@
 <template>
-  <Modal :modelValue="modelValue" @update:modelValue="$emit('update:modelValue', $event)" title="Import Documents"
+  <Modal :modelValue="modelValue" @update:modelValue="$emit('update:modelValue', $event)" class="import-panel" title="Import resources"
     :close-on-backdrop="false" @dragenter.prevent="handleDragEnter" @dragover.prevent="handleDragOver"
     @dragleave.prevent="handleDragLeave" @drop.prevent="handleDrop">
-    <div class="space-y-4">
+    <div class="space-y-4 overflow-y-auto">
+      <div v-if="destination" class="min-w-0">
+        <p class="text-xs text-text-secondary mb-1">Destination</p>
+        <p class="rounded-md border border-border bg-surface px-3 py-2 truncate" :title="destination">{{ destination }}</p>
+      </div>
       <div class="flex flex-col">
-        <label :for="`${formId}-document-files`" class="block text-sm font-medium text-text-secondary mb-1">Select Documents</label>
+        <label :for="`${formId}-document-files`" class="block text-sm font-medium text-text-secondary mb-1">Select files</label>
         <button type="button" ref="dropZoneRef"
           class="text-left border-2 border-dashed border-border rounded-md p-6 flex flex-col items-center justify-center cursor-pointer hover:bg-surface-hover w-full min-h-28"
           :class="{ 'border-blue-500 bg-blue-50': dragging }" @click="selectDocuments"
@@ -15,7 +19,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
               d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
           </svg>
-          <span class="block mt-2 text-sm text-text-muted">{{ dragging ? 'Drop files here' : 'Click to select documents' }}</span>
+          <span class="block mt-2 text-sm text-text-muted">{{ dragging ? 'Drop files here' : 'Choose files or drop them here' }}</span>
           <span class="block text-xs text-text-muted">You can select multiple files</span>
         </button>
         <!-- Hidden file input fallback for non-electron browsers -->
@@ -23,19 +27,19 @@
       </div>
 
       <div v-if="selectedFiles.length > 0" class="mt-4">
-        <h4 class="text-sm font-semibold mb-2">Selected Documents ({{ selectedFiles.length }})</h4>
+        <h4 class="text-sm font-semibold mb-2">Selected files ({{ selectedFiles.length }})</h4>
         <div class="max-h-48 overflow-y-auto">
           <div v-for="(file, index) in selectedFiles" :key="index"
             class="flex justify-between items-center py-2 border-b last:border-b-0">
-            <div class="flex items-center">
+            <div class="flex items-center min-w-0">
               <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-text-muted mr-2" fill="none" viewBox="0 0 24 24"
                 stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              <span class="text-sm truncate max-w-xs">{{ file.name }}</span>
+              <span class="text-sm truncate" :title="file.name">{{ file.name }}</span>
             </div>
-            <Button @click="removeFile(index)" title="Remove file">
+            <Button @click="removeFile(index)" title="Remove file" variant="secondary">
               <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
                 stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -47,7 +51,7 @@
 
       <div v-if="isImporting" class="flex items-center justify-center space-x-2 py-2">
         <div class="animate-spin rounded-full h-4 w-4 border-b-2 border-text-primary"></div>
-        <span class="text-sm">Processing documents... ({{ processedCount }}/{{ selectedFiles.length }})</span>
+        <span class="text-sm">Processing resources... ({{ processedCount }}/{{ selectedFiles.length }})</span>
       </div>
     </div>
 
@@ -57,7 +61,7 @@
           Cancel
         </Button>
         <Button @click="importDocuments" :disabled="isImporting || selectedFiles.length === 0">
-          {{ isImporting ? 'Importing...' : 'Import Documents' }}
+          {{ isImporting ? 'Importing...' : 'Import resources' }}
         </Button>
       </div>
     </template>
@@ -80,6 +84,7 @@ const props = defineProps({
     type: Boolean,
     required: true
   },
+  destination: String,
   projectId: {
     type: String,
     default: ''
@@ -117,7 +122,9 @@ const buildUploadFormData = (file: ImportFile): FormData => {
 const uploadFile = async (file: ImportFile): Promise<DocumentUploadResult> => {
   // If Electron API is available and we have a path, use it
   if (window.electronAPI?.uploadDocument && file.path) {
-    return window.electronAPI.uploadDocument(props.projectId || null, file.path);
+    return props.threadId
+      ? window.electronAPI.uploadDocument(props.projectId || null, file.path, props.threadId)
+      : window.electronAPI.uploadDocument(props.projectId || null, file.path);
   }
 
   // Fallback: browser File -> FormData to API
@@ -158,8 +165,8 @@ const selectDocuments = async () => {
       fileInputRef.value.click();
     }
   } catch (error) {
-    notification.error('Error selecting documents', {
-      title: 'There was a problem selecting documents'
+    notification.error('Error selecting resources', {
+      title: 'There was a problem selecting resources'
     });
   }
 };
@@ -284,15 +291,15 @@ const importDocuments = async () => {
     const results = await uploadSelectedFiles();
     const { successCount, failureCount } = summarizeImportResults(results);
 
-    if (successCount > 0) notification.success(`${successCount} of ${selectedFiles.value.length} documents imported successfully`);
-    if (failureCount > 0) notification.warning(`${failureCount} documents could not be imported`);
+    if (successCount > 0) notification.success(`${successCount} of ${selectedFiles.value.length} resources imported successfully`);
+    if (failureCount > 0) notification.warning(`${failureCount} resources could not be imported`);
 
     selectedFiles.value = [];
     emit('documents:imported');
     emit('update:modelValue', false);
   } catch (error) {
-    notification.error('Error importing documents', {
-      title: (error as Error).message || 'Failed to import documents'
+    notification.error('Error importing resources', {
+      title: (error as Error).message || 'Failed to import resources'
     });
   } finally {
     isImporting.value = false;

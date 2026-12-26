@@ -93,16 +93,16 @@ describe('projects dashboard', () => {
     await openPage(Dashboard, '/');
     await screen.findByRole('link', { name: /Archives/ });
     expect(possibleProjectLink(/Prior research/)).toBeNull();
-    await fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await fireEvent.update(screen.getByRole('combobox', { name: 'Project status' }), 'archived');
     expect(await screen.findByRole('link', { name: /Prior research/ })).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith('/projects?includeArchived=true');
-    await fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await fireEvent.update(screen.getByRole('combobox', { name: 'Project status' }), 'active');
 
     await fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
     const search = await screen.findByRole('textbox', { name: 'Search projects...' });
     await fireEvent.update(search, 'Archives');
     await fireEvent.keyUp(search, { key: 'Enter' });
-    expect(api.get).toHaveBeenCalledWith('/projects/search?q=Archives');
+    expect((screen.getByRole('searchbox',{name:'Find a project'}) as HTMLInputElement).value).toBe('Archives');
     expect(screen.getByText('Filtered by "Archives"')).toBeTruthy();
     await fireEvent.click(button('Clear filter'));
     expect(screen.queryByText('Filtered by "Archives"')).toBeNull();
@@ -112,6 +112,7 @@ describe('projects dashboard', () => {
   it('assigns a pending resource after a failed request and updates the dashboard', async () => {
     await openPage(Dashboard, '/');
     api.patch.mockRejectedValueOnce(new Error('Backend unavailable')).mockResolvedValueOnce({ data: {} });
+    await fireEvent.click(await screen.findByRole('button',{name:/unassigned resources?/}));
     const selector = await screen.findByRole('combobox', { name: /Assign project to Awaiting assignment/ });
     await waitFor(() => expect(within(selector).getByRole('option', { name: 'Archives' })).toBeTruthy());
     await fireEvent.update(selector, '7');
@@ -147,7 +148,7 @@ describe('project detail', () => {
     expect(projectLink(/Maritime survey/).getAttribute('href')).toBe('/thread/13');
     expect(projectLink(/Café inventory/).getAttribute('href')).toBe('/document/16');
     expect(projectLink(/Café exhibit/).getAttribute('href')).toBe('/canvas/18');
-    expect(possibleProjectLink(/Nested document/)).toBeNull();
+    expect(projectLink(/Nested document/).getAttribute('href')).toBe('/document/35');
     await fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
     const filter = await screen.findByRole('textbox', { name: 'Search threads, documents and resources...' });
     await fireEvent.update(filter, 'caFE');
@@ -174,7 +175,7 @@ describe('project detail', () => {
     await fireEvent.click(button('Maritime survey'));
     await fireEvent.click(button('Move'));
 
-    await waitFor(() => expect(possibleProjectLink(/Café inventory/)).toBeNull());
+    await waitFor(() => expect(projectLink(/Café inventory/).parentElement?.textContent).toContain(thread.name));
     expect(api.patch).toHaveBeenCalledWith('/docs/16', { threadId: 13 });
     expect(notification.success).toHaveBeenCalledWith('Moved "Café inventory" successfully');
     expect(api.get.mock.calls.filter(([request]) => request === '/docs/project/7')).toHaveLength(2);
@@ -275,11 +276,15 @@ describe('project collection updates', () => {
     await screen.findByRole('link', { name: /Archive history/ });
     api.delete.mockRejectedValueOnce(new Error('Project in use')).mockResolvedValueOnce({ data: {} });
     await menu('More options', 'Delete');
+    expect((button('Delete') as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.update(screen.getByLabelText(/Type Archives to confirm/),project.name);
     await fireEvent.click(button('Delete'));
     await waitFor(() => expect(screen.queryByRole('heading', { name: /Delete Project/ })).toBeNull());
     expect(router.currentRoute.value.path).toBe('/project/7');
 
     await menu('More options', 'Delete');
+    expect((button('Delete') as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.update(screen.getByLabelText(/Type Archives to confirm/),project.name);
     await fireEvent.click(button('Delete'));
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/'));
     expect(api.delete.mock.calls).toEqual([['/projects/7'], ['/projects/7']]);

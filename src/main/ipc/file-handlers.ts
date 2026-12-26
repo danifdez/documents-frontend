@@ -44,7 +44,7 @@ interface FileHandlerDeps {
 
 export function createFileHandlers({ getApiUrl, getMainWindow }: FileHandlerDeps): IpcHandlerMap {
   return {
-    [IpcChannels.document.upload]: async (_, idProject: string | null, filePath: string) => {
+    [IpcChannels.document.upload]: async (_, idProject: string | null, filePath: string, threadId?: string | null) => {
       try {
         if (!filePath) {
           return { error: "No file path provided" };
@@ -61,6 +61,7 @@ export function createFileHandlers({ getApiUrl, getMainWindow }: FileHandlerDeps
         if (idProject) {
           formData.append('projectId', idProject);
         }
+        if (threadId) formData.append('threadId', threadId);
 
         const uploadResponse = await axios.post(`${getApiUrl()}/resources/upload`, formData, {
           headers: {
@@ -127,8 +128,8 @@ export function createFileHandlers({ getApiUrl, getMainWindow }: FileHandlerDeps
       const result = await dialog.showOpenDialog({
         properties: ['openFile', 'multiSelections'],
         filters: [
-          { name: 'All Supported Files', extensions: ['pdf', 'doc', 'docx', 'odt', 'txt', 'htm', 'html', 'eml', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp', 'mp4', 'm4v', 'mov', 'avi', 'mkv', 'webm', 'wmv', 'mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'wma', 'opus'] },
-          { name: 'Documents', extensions: ['pdf', 'doc', 'docx', 'odt', 'txt', 'htm', 'html', 'eml'] },
+          { name: 'All Supported Files', extensions: ['pdf', 'doc', 'docx', 'odt', 'txt', 'md', 'csv', 'htm', 'html', 'eml', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp', 'mp4', 'm4v', 'mov', 'avi', 'mkv', 'webm', 'wmv', 'mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'wma', 'opus'] },
+          { name: 'Documents', extensions: ['pdf', 'doc', 'docx', 'odt', 'txt', 'md', 'csv', 'htm', 'html', 'eml'] },
           { name: 'Video', extensions: ['mp4', 'm4v', 'mov', 'avi', 'mkv', 'webm', 'wmv'] },
           { name: 'Audio', extensions: ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'wma', 'opus'] },
           { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp'] }

@@ -1,12 +1,12 @@
 <template>
-  <div class="h-full overflow-y-auto px-6 py-6">
+  <div class="h-full overflow-y-auto px-6 py-5 w-full max-w-[1080px] mx-auto">
     <h1 class="text-xl font-semibold text-text-primary mb-6">Profile</h1>
 
-    <div class="flex gap-6">
+    <div class="grid md:grid-cols-2 gap-5">
       <!-- Left column: info -->
       <div class="flex-1 flex flex-col gap-6">
         <!-- Profile photo -->
-        <div class="border border-border rounded-lg p-4">
+        <div class="border border-border rounded-lg p-5 bg-surface-elevated">
           <div class="text-xs text-text-muted uppercase tracking-wider mb-3">Profile Photo</div>
           <div class="flex items-center gap-4">
             <Avatar
@@ -20,7 +20,7 @@
             <div class="flex flex-col gap-2">
               <input aria-label="Choose profile photo" ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" @change="onFileSelected" />
               <button type="button" @click="fileInput?.click()" :disabled="isUploadingAvatar"
-                class="px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent/90 transition-colors disabled:opacity-50 cursor-pointer">
+                class="btn-primary disabled:opacity-50">
                 {{ isUploadingAvatar ? 'Uploading...' : (user?.avatarPath ? 'Change photo' : 'Upload photo') }}
               </button>
               <button v-if="user?.avatarPath" type="button" @click="removeAvatar" :disabled="isUploadingAvatar"
@@ -37,7 +37,7 @@
         </div>
 
         <!-- Account -->
-        <div class="border border-border rounded-lg p-4">
+        <div class="border border-border rounded-lg p-5 bg-surface-elevated">
           <div class="text-xs text-text-muted uppercase tracking-wider mb-3">Account</div>
           <div class="flex flex-col gap-2">
             <div class="flex justify-between text-sm">
@@ -68,7 +68,7 @@
         </form>
 
         <!-- Permissions -->
-        <div class="border border-border rounded-lg p-4">
+        <div class="border border-border rounded-lg p-5 bg-surface-elevated">
           <div class="text-xs text-text-muted uppercase tracking-wider mb-3">Permissions</div>
           <div class="flex flex-wrap gap-1.5">
             <span v-for="perm in activePermissions" :key="perm"

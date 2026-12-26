@@ -18,7 +18,7 @@ const button = (name: string) => screen.getByRole('button', { name });
 async function openTopbar({ path = '/', signedIn = false, admin = false, withProject = false, features = {} } = {}) {
   const component = { template: '<main />' };
   const router = createRouter({ history: createMemoryHistory(), routes: [
-    '/', '/project/:id/calendar', '/document/:id', '/calendar', '/knowledge-base', '/knowledge-base/:id', '/relationships',
+    '/', '/project/:id', '/project/:id/calendar', '/document/:id', '/calendar', '/knowledge-base', '/knowledge-base/:id', '/relationships',
     '/datasets', '/bibliography', '/settings', '/profile', '/admin/users', '/login',
   ].map((path) => ({ path, component })) });
   const pinia = createPinia();
@@ -41,6 +41,7 @@ beforeEach(() => {
   localStorage.clear();
   const { showAssistant, showNotesPanel, quickNoteRequested } = useGlobalKeyboard();
   showAssistant.value = false;
+  useGlobalKeyboard().showAgenda.value=false;
   showNotesPanel.value = false;
   quickNoteRequested.value = 0;
   useFavoritesPanel().showFavoritesPanel.value = false;
@@ -52,34 +53,31 @@ afterEach(() => vi.restoreAllMocks());
 describe('top bar navigation', () => {
   it('limits navigation to enabled sections and marks a nested knowledge route active', async () => {
     const { router } = await openTopbar({ path: '/knowledge-base/17', features: { datasets: false, relationships: false, bibliography: false } });
-    const knowledge = button('Knowledge');
-    expect(knowledge.classList.contains('topbar-nav-link--active')).toBe(true);
-    await fireEvent.click(knowledge);
-    expect(knowledge.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
-    expect(screen.getByRole('menuitem', { name: /Knowledge base/ }).classList.contains('topbar-menu-item--active')).toBe(true);
-
-    await fireEvent.keyDown(document.body, { key: 'Tab' });
-    expect(screen.getByRole('menu')).toBeTruthy();
-    await fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
-    await fireEvent.click(knowledge);
-    await fireEvent.click(document.body);
-    expect(screen.queryByRole('menu')).toBeNull();
-    await fireEvent.click(knowledge);
+    const knowledge=screen.getByRole('link',{name:'Knowledge base'});
+    expect(knowledge.getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('link',{name:'Datasets'})).toBeNull();
+    expect(screen.getByRole('link',{name:'Home'}).getAttribute('aria-current')).toBeNull();
+    await fireEvent.click(button('Global search'));
+    expect(useGlobalKeyboard().showGlobalSearch.value).toBe(true);
     await router.push('/document/4');
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Projects' }).classList.contains('topbar-nav-link--active')).toBe(true);
+    expect(knowledge.getAttribute('aria-current')).toBeNull();
+  });
+
+  it('opens the agenda without replacing the current document', async()=>{
+    const { router } = await openTopbar({path:'/document/7',withProject:true});
+    await fireEvent.click(screen.getByRole('link',{name:'Calendar'}));
+    expect(useGlobalKeyboard().showAgenda.value).toBe(true);
+    expect(router.currentRoute.value.path).toBe('/document/7');
   });
 
   it('links to the selected project calendar and toggles project tools', async () => {
     await openTopbar({ withProject: true, path: '/project/11/calendar' });
     const calendar = screen.getByRole('link', { name: 'Calendar' });
     expect(calendar.getAttribute('href')).toBe('/project/11/calendar');
-    expect(calendar.classList.contains('topbar-nav-link--active')).toBe(true);
-    await fireEvent.click(button('Note'));
+    expect(calendar.classList.contains('is-active')).toBe(true);
+    await fireEvent.click(button('Notes'));
     expect(useGlobalKeyboard().showNotesPanel.value).toBe(true);
-    expect(useGlobalKeyboard().quickNoteRequested.value).toBe(1);
+    expect(useGlobalKeyboard().quickNoteRequested.value).toBe(0);
     await fireEvent.click(button('Tasks'));
     expect(useTaskPanel().showTaskPanel.value).toBe(true);
     await fireEvent.click(button('Favorites'));
@@ -90,17 +88,17 @@ describe('top bar navigation', () => {
     expect(useGlobalKeyboard().showAssistant.value).toBe(false);
   });
 
-  it('shows the regular calendar and keeps project actions hidden when no project is selected', async () => {
+  it('shows the regular calendar and explains project-only actions when no project is selected', async () => {
     await openTopbar({ features: { knowledge_base: false, relationships: false, datasets: false, bibliography: false } });
     expect(screen.getByRole('link', { name: 'Calendar' }).getAttribute('href')).toBe('/calendar');
     expect(screen.queryByRole('button', { name: 'Knowledge' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Favorites' })).toBeNull();
+    expect(button('Favorites').getAttribute('aria-disabled')).toBe('true');
+    expect(button('Explorer').title).toContain('Open a project');
   });
 
   it.each([false, true])('limits user management by permission and sends the user to login on sign-out (admin: %s)', async (admin) => {
     const { router, auth } = await openTopbar({ signedIn: true, admin });
     const logout = vi.spyOn(auth, 'logout');
-    await fireEvent.click(button('Knowledge'));
     await fireEvent.click(button('Sarah Reader'));
     expect(screen.queryByRole('menuitem')).toBeNull();
     expect(screen.getByRole('link', { name: 'Profile' }).getAttribute('href')).toBe('/profile');

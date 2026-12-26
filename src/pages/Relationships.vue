@@ -5,12 +5,18 @@
             <PageHeader title="Relationships" subtitle="Manage entities and explore their relationships" :breadcrumbs="breadcrumbItems">
                 <template #actions>
                     <SegmentedControl v-model="relViewMode" :options="relationshipViews" />
+                    <button v-if="relSelectedProjectId" class="btn-secondary" @click="extractOpen=true">Extract</button>
+                    <button class="btn-secondary" @click="dialog={mode:'create'}">Add Relationship</button>
                     <Button variant="secondary" size="small" :disabled="relLoading" @click="refreshRelationships">Refresh</Button>
                 </template>
             </PageHeader>
 
             <!-- Filters -->
             <div class="workspace-toolbar">
+                <label class="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
+                    Find connections
+                    <input type="search" v-model="connectionSearch" placeholder="Entity or predicate" class="workspace-filter" />
+                </label>
                 <!-- Project selector (hidden when navigated from a project) -->
                 <label v-if="!projectFromRoute" class="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
                     Project
@@ -60,14 +66,15 @@
                 </div>
 
                 <!-- Empty -->
-                <div v-else-if="relData.relationships.length === 0" class="workspace-panel flex-1 flex items-center justify-center">
+                <div v-else-if="relFilteredRelationships.length === 0 && !relFilteredEntities.length" class="workspace-panel flex-1 flex items-center justify-center">
                     <div class="text-sm text-text-muted">No relationships found</div>
                 </div>
 
                 <!-- Graph view -->
                 <div v-else-if="relViewMode === 'graph'" class="workspace-panel flex-1 min-h-0 overflow-hidden relative">
-                    <canvas ref="canvasRef" class="w-full h-full cursor-grab active:cursor-grabbing"
+                    <canvas ref="canvasRef" tabindex="0" aria-label="Relationships graph. Arrow keys select an entity, Enter focuses its connections, Escape clears the selection." class="w-full h-full cursor-grab active:cursor-grabbing"
                         @wheel.prevent="onWheel" @mousedown="onMouseDown" @mousemove="onMouseMove" @mouseup="onMouseUp" @mouseleave="onMouseLeave" @dblclick="onDblClick" />
+                    <span aria-live="polite" class="pointer-events-none absolute bottom-3 left-3 max-w-[75%] truncate rounded bg-surface px-2 text-sm">{{ keyboardLabel }}</span>
                     <div class="absolute bottom-3 right-3 flex flex-col gap-1">
                         <button @click="zoomIn" class="w-7 h-7 rounded bg-surface-elevated border border-border flex items-center justify-center text-text-secondary hover:text-text-primary text-sm font-bold cursor-pointer">+</button>
                         <button @click="zoomOut" class="w-7 h-7 rounded bg-surface-elevated border border-border flex items-center justify-center text-text-secondary hover:text-text-primary text-sm font-bold cursor-pointer">-</button>
@@ -82,31 +89,32 @@
 
                 <!-- Table view -->
                 <div v-else class="workspace-panel flex-1 min-h-0 overflow-y-auto">
-                    <table class="w-full text-sm">
+                    <table class="w-full min-w-[790px] table-fixed text-sm [overflow-wrap:anywhere]">
                         <thead class="sticky top-0 bg-surface">
                             <tr class="border-b border-border">
                                 <th class="text-left px-4 py-2.5 text-text-secondary font-medium">Subject</th>
                                 <th class="text-left px-4 py-2.5 text-text-secondary font-medium">Relationship</th>
                                 <th class="text-left px-4 py-2.5 text-text-secondary font-medium">Object</th>
-                                <th class="text-left px-4 py-2.5 text-text-secondary font-medium">Confidence</th>
+                                <th class="w-32 text-left px-4 py-2.5 text-text-secondary font-medium">Confidence</th>
                                 <th class="text-left px-4 py-2.5 text-text-secondary font-medium">Resource</th>
+                                <th class="text-right w-24 px-4 font-medium">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr v-for="(rel, idx) in relFilteredRelationships" :key="idx" class="border-b border-border hover:bg-surface-elevated transition-colors">
                                 <td class="px-4 py-2">
-                                    <span class="inline-flex items-center gap-1.5">
+                                    <span class="flex min-w-0 items-center gap-1.5">
                                         <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: getRelEntityColor(getRelEntityType(rel.source)) }"></span>
-                                        {{ getRelEntityName(rel.source) }}
+                                        <span class="line-clamp-2" :title="getRelEntityName(rel.source)">{{ getRelEntityName(rel.source) }}</span>
                                     </span>
                                 </td>
                                 <td class="px-4 py-2">
                                     <span class="px-2 py-0.5 rounded bg-surface-elevated text-xs font-mono">{{ rel.predicate }}</span>
                                 </td>
                                 <td class="px-4 py-2">
-                                    <span class="inline-flex items-center gap-1.5">
+                                    <span class="flex min-w-0 items-center gap-1.5">
                                         <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: getRelEntityColor(getRelEntityType(rel.target)) }"></span>
-                                        {{ getRelEntityName(rel.target) }}
+                                        <span class="line-clamp-2" :title="getRelEntityName(rel.target)">{{ getRelEntityName(rel.target) }}</span>
                                     </span>
                                 </td>
                                 <td class="px-4 py-2 text-text-muted">{{ Math.round((rel.confidence || 0) * 100) }}%</td>
@@ -114,6 +122,14 @@
                                     <router-link v-if="rel.resource_id" :to="`/resource/${rel.resource_id}`" class="text-accent hover:underline">
                                         {{ getRelResourceName(rel.resource_id) }}
                                     </router-link>
+                                    <button v-if="rel.resource_id" class="ml-2 text-xs text-accent hover:underline"
+                                        @click="sourcePreview=rel">Open beside</button>
+                                </td>
+                                <td class="px-2 py-2 text-right whitespace-nowrap">
+                                    <template v-if="rel.resource_id && Number(rel.source)>0 && Number(rel.target)>0">
+                                        <IconButton label="Edit relationship" icon="edit" @click="dialog={mode:'edit',relationship:rel}" />
+                                        <IconButton label="Delete relationship" icon="trash" class="hover:text-red-500" @click="dialog={mode:'delete',relationship:rel}" />
+                                    </template>
                                 </td>
                             </tr>
                         </tbody>
@@ -121,8 +137,9 @@
                 </div>
             </div>
 
+            <LinkedSource v-if="sourcePreview" :id="sourcePreview.resource_id!" :page="sourcePage" @close="sourcePreview=undefined" />
             <!-- RIGHT: Entities panel -->
-            <div class="workspace-panel w-80 shrink-0 flex flex-col overflow-hidden">
+            <div class="workspace-panel w-80 shrink-0 flex flex-col overflow-hidden" :class="{'xl:hidden': sourcePreview}">
                 <!-- Panel header -->
                 <div class="px-3 py-2.5 border-b border-border bg-surface flex items-center justify-between shrink-0">
                     <span class="text-xs font-semibold text-text-muted uppercase tracking-wider">Entities <span class="font-normal">({{ filteredEntities.length }})</span></span>
@@ -261,6 +278,11 @@
 
         <!-- ==================== MODALS ==================== -->
 
+        <ExtractRelationships v-if="extractOpen" :resources="relResources" :relationships="relData.relationships" @close="extractOpen=false" />
+        <RelationshipDialog v-if="dialog" v-bind="dialog" :entities="entities"
+            :resource-name="dialog.relationship?.resource_id ? getRelResourceName(dialog.relationship.resource_id) : undefined"
+            :resources="relSelectedProjectId ? relResources : undefined" :initial-source="relSelectedResourceId"
+            @close="dialog=undefined" @saved="dialog=undefined;refreshRelationships()" />
         <!-- Edit Entity Modal -->
         <Teleport to="body">
             <Transition name="modal">
@@ -349,51 +371,47 @@
             </Transition>
         </Teleport>
 
-        <!-- Create Entity Modal -->
-        <Teleport to="body">
-            <Transition name="modal">
-                <div v-if="showCreateModal"
-                    class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-                    <div
-                        class="bg-surface-elevated rounded-xl shadow-2xl shadow-black/10 border border-border max-w-md w-full mx-4 overflow-hidden">
-                        <div class="px-6 py-4 border-b border-border-light">
-                            <h3 class="text-base font-semibold text-text-primary tracking-tight">New Entity</h3>
-                        </div>
-                        <div class="px-6 py-5 space-y-4">
-                            <div>
-                                <label :for="`${formId}-name-2`" class="block text-xs font-medium text-text-secondary mb-1.5">Name *</label>
-                                <input :id="`${formId}-name-2`" v-model="createForm.name" type="text"
-                                    class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent"
-                                    placeholder="Entity name" />
-                            </div>
-                            <div>
-                                <label :for="`${formId}-entity-type-id-2`" class="block text-xs font-medium text-text-secondary mb-1.5">Type *</label>
-                                <select :id="`${formId}-entity-type-id-2`" v-model="createForm.entityTypeId"
-                                    class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent">
-                                    <option :value="0" disabled>Select a type...</option>
-                                    <option v-for="et in entityTypes" :key="et.id" :value="et.id">{{ et.name }}
-                                    </option>
-                                </select>
-                            </div>
-                            <div>
-                                <label :for="`${formId}-description-2`"
-                                    class="block text-xs font-medium text-text-secondary mb-1.5">Description</label>
-                                <textarea :id="`${formId}-description-2`" v-model="createForm.description" rows="2"
-                                    class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent resize-none"
-                                    placeholder="Optional description"></textarea>
-                            </div>
-                        </div>
-                        <div class="px-6 py-4 border-t border-border-light flex justify-end gap-2.5">
-                            <Button @click="showCreateModal = false" variant="secondary">Cancel</Button>
-                            <Button @click="handleCreate" variant="info"
-                                :disabled="!createForm.name.trim() || !createForm.entityTypeId || creating">
-                                {{ creating ? 'Creating...' : 'Create' }}
-                            </Button>
-                        </div>
-                    </div>
+        <WorkspaceDialog v-if="showCreateModal" label="New Entity" compact :busy="creating" @close="showCreateModal = false">
+            <div class="workflow-header px-6 py-4 border-b border-border-light">
+                <h3 class="text-base font-semibold text-text-primary tracking-tight">New Entity</h3>
+            </div>
+            <div class="workflow-fields px-6 py-5 space-y-4">
+                <div>
+                    <label :for="`${formId}-name-2`" class="block text-xs font-medium text-text-secondary mb-1.5">Name *</label>
+                    <input :id="`${formId}-name-2`" v-model="createForm.name" type="text"
+                        class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent"
+                        placeholder="Entity name" />
+                    <details v-for="match in matchingEntities" :key="match.id" class="mt-2 text-xs">
+                        <summary class="cursor-pointer text-accent">Existing entity · {{ match.name }} · {{ match.entityType?.name }}</summary>
+                        <p class="mt-1 break-words">{{ match.description || 'No description' }}</p>
+                        <p v-for="alias in match.aliases" :key="alias.value">{{ alias.value }} ({{ alias.locale }})</p>
+                    </details>
                 </div>
-            </Transition>
-        </Teleport>
+                <div>
+                    <label :for="`${formId}-entity-type-id-2`" class="block text-xs font-medium text-text-secondary mb-1.5">Type *</label>
+                    <select :id="`${formId}-entity-type-id-2`" v-model="createForm.entityTypeId"
+                        class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent">
+                        <option :value="0" disabled>Select a type...</option>
+                        <option v-for="et in entityTypes" :key="et.id" :value="et.id">{{ et.name }}
+                        </option>
+                    </select>
+                </div>
+                <div>
+                    <label :for="`${formId}-description-2`"
+                        class="block text-xs font-medium text-text-secondary mb-1.5">Description</label>
+                    <textarea :id="`${formId}-description-2`" v-model="createForm.description" rows="2"
+                        class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent resize-none"
+                        placeholder="Optional description"></textarea>
+                </div>
+            </div>
+            <div class="workflow-footer px-6 py-4 border-t border-border-light flex justify-end gap-2.5">
+                <Button @click="showCreateModal = false" variant="secondary">Cancel</Button>
+                <Button @click="handleCreate" variant="info"
+                    :disabled="!createForm.name.trim() || !createForm.entityTypeId || creating">
+                    {{ creating ? 'Creating...' : 'Create' }}
+                </Button>
+            </div>
+        </WorkspaceDialog>
 
         <!-- Merge Modal -->
         <Teleport to="body">
@@ -452,6 +470,7 @@
                             </div>
                         </div>
                         <div class="px-6 py-4 border-t border-border-light flex justify-end gap-2.5">
+                            <p class="mr-auto text-xs self-center text-text-muted">{{ impact }}</p>
                             <Button @click="closeMergeModal" variant="secondary">Cancel</Button>
                             <Button @click="handleMerge" variant="warning" :disabled="!mergeTarget || merging">
                                 {{ merging ? 'Merging...' : 'Merge' }}
@@ -464,19 +483,22 @@
 
         <!-- Delete Confirm Modal -->
         <ConfirmModal :is-open="showDeleteModal" title="Delete Entity"
-            :message="`Are you sure you want to delete &quot;${entityToDelete?.name}&quot;? This will remove it from all resources and cannot be undone.`"
+            :message="`Are you sure you want to delete &quot;${entityToDelete?.name}&quot;? This will remove it from all resources and cannot be undone. ${impact}`"
             confirm-text="Delete" cancel-text="Cancel" confirm-variant="danger" @confirm="handleDelete"
             @cancel="showDeleteModal = false" />
 
         <!-- Merge Confirm Modal -->
         <ConfirmModal :is-open="showMergeConfirm" title="Confirm Merge"
-            :message="`Merge &quot;${mergeSource?.name}&quot; into &quot;${mergeTarget?.name}&quot;? The source entity will become an alias of the target. This cannot be undone.`"
+            :message="`Merge &quot;${mergeSource?.name}&quot; into &quot;${mergeTarget?.name}&quot;? The source entity will become an alias of the target. This cannot be undone. ${impact}`"
             confirm-text="Merge" cancel-text="Cancel" confirm-variant="warning" @confirm="executeMerge"
             @cancel="showMergeConfirm = false" />
     </div>
 </template>
 
 <script setup lang="ts">
+import IconButton from '../components/ui/IconButton.vue';
+import WorkspaceDialog from '../components/ui/WorkspaceDialog.vue';
+import LinkedSource from '../components/resources/LinkedSource.vue';
 import { useId, ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import LoadingSpinner from '../components/ui/LoadingSpinner.vue';
@@ -484,7 +506,9 @@ import PageHeader from '../components/ui/PageHeader.vue';
 import SegmentedControl from '../components/ui/SegmentedControl.vue';
 import { useEntities, type Entity, type EntityDetail } from '../services/entities/useEntities';
 import { useEntityTypes, type EntityType } from '../services/entity-types/useEntityTypes';
-import { useRelationships } from '../services/relationships/useRelationships';
+import ExtractRelationships from '../components/relationships/ExtractRelationships.vue';
+import RelationshipDialog from '../components/relationships/RelationshipDialog.vue';
+import { useRelationships, type Relationship } from '../services/relationships/useRelationships';
 import { useGraphCanvas } from '../services/relationships/useGraphCanvas';
 import { useProjectList } from '../services/projects/useProjectList';
 import { useNotification } from '../composables/useNotification';
@@ -496,10 +520,17 @@ import { useFeatureStore } from '../store/featureStore';
 const formId = useId();
 
 const router = useRouter();
+const dialog=ref<{mode:'create'|'edit'|'delete';relationship?:Relationship}>();
+const extractOpen=ref(false);
+const sourcePreview = ref<Relationship>();
+const sourcePage = computed(() => {
+    const page = sourcePreview.value?.page;
+    return page && Number.isSafeInteger(page) && page > 0 ? page : undefined;
+});
 const route = useRoute();
 const { getAllEntities, updateEntity, deleteEntity, createEntity, mergeEntities, searchEntities, getEntityById } = useEntities();
 const { fetchEntityTypes } = useEntityTypes();
-const { isLoading: relLoading, data: relData, fetchAll, fetchByProject, fetchProjectResources, fetchProjectName } = useRelationships();
+const { isLoading: relLoading, data: relData, fetchAll, onExtractionComplete, fetchByProject, fetchProjectResources, fetchProjectName } = useRelationships();
 const { projects: allProjects, loadProjects } = useProjectList();
 const notification = useNotification();
 const { createEntry: createKBEntry } = useKnowledgeBase();
@@ -683,8 +714,21 @@ const removeAlias = (i: number) => { editForm.value.aliases.splice(i, 1); };
 
 function entityEditLabels() {
     const translations: Record<string, string> = {};
+    const locales = new Map<string, string>();
     for (const t of editForm.value.translations) {
-        if (t.locale.trim() && t.value.trim()) translations[t.locale.trim()] = t.value.trim();
+        const locale = t.locale.trim();
+        const value = t.value.trim();
+        if (!locale || !value) continue;
+        const key = locale.toLowerCase();
+        if (locales.has(key)) {
+            if (locales.get(key) !== value) {
+                notification.error(`Conflicting translations for ${locale}. Use one translation per language.`);
+                return null;
+            }
+            continue;
+        }
+        locales.set(key, value);
+        translations[locale] = value;
     }
     const aliases = editForm.value.aliases
         .filter(a => a.value.trim())
@@ -696,7 +740,9 @@ const saveEditing = async () => {
     if (!editingId.value || !editForm.value.name.trim()) return;
     saving.value = true;
     try {
-        const { translations, aliases } = entityEditLabels();
+        const labels = entityEditLabels();
+        if (!labels) return;
+        const { translations, aliases } = labels;
         const data = {
             name: editForm.value.name.trim(),
             description: editForm.value.description.trim() || undefined,
@@ -732,8 +778,25 @@ const saveEditing = async () => {
 const showDeleteModal = ref(false);
 const entityToDelete = ref<Entity | null>(null);
 
+const impact=ref('');
+let impactRequest=0;
+async function describeImpact(entity:Entity){
+    const sequence=++impactRequest;
+    impact.value='Checking linked records…';
+    try{
+        const details=await getEntityById(entity.id);
+        if(sequence!==impactRequest)return;
+        const counts=[
+            details.resources && details.resources.length+' resources',
+            details.projects && details.projects.length+' projects',
+            details.knowledgeEntries && details.knowledgeEntries.length+' knowledge entries',
+        ].filter(Boolean);
+        impact.value=counts.length?'Linked to '+counts.join(', ')+'.':'Linked record counts unavailable.';
+    }catch{if(sequence===impactRequest)impact.value='Linked record counts unavailable.';}
+}
 const confirmDelete = (entity: Entity) => {
     entityToDelete.value = entity;
+    void describeImpact(entity);
     showDeleteModal.value = true;
 };
 
@@ -764,6 +827,7 @@ let mergeSearchTimeout: ReturnType<typeof setTimeout> | null = null;
 
 const openMergeModal = (entity: Entity) => {
     mergeSource.value = entity;
+    void describeImpact(entity);
     mergeTarget.value = null;
     mergeSearchTerm.value = '';
     mergeResults.value = [];
@@ -772,6 +836,8 @@ const openMergeModal = (entity: Entity) => {
 
 const closeMergeModal = () => {
     showMergeModal.value = false;
+    mergeRevision++;
+    mergeSearching.value=false;
     mergeSource.value = null;
     mergeTarget.value = null;
     mergeSearchTerm.value = '';
@@ -779,7 +845,12 @@ const closeMergeModal = () => {
     if (mergeSearchTimeout) clearTimeout(mergeSearchTimeout);
 };
 
+let mergeRevision=0;
 const debouncedMergeSearch = () => {
+    const current=++mergeRevision;
+    mergeTarget.value=null;
+    mergeResults.value=[];
+    mergeSearching.value=false;
     if (mergeSearchTimeout) clearTimeout(mergeSearchTimeout);
     mergeSearchTimeout = setTimeout(async () => {
         if (mergeSearchTerm.value.trim().length < 1) {
@@ -789,11 +860,12 @@ const debouncedMergeSearch = () => {
         mergeSearching.value = true;
         try {
             const results = await searchEntities(mergeSearchTerm.value);
+            if(current!==mergeRevision)return;
             mergeResults.value = results.filter(e => e.id !== mergeSource.value?.id);
         } catch {
-            notification.error('Search failed');
+            if(current===mergeRevision)notification.error('Search failed');
         } finally {
-            mergeSearching.value = false;
+            if(current===mergeRevision)mergeSearching.value = false;
         }
     }, 300);
 };
@@ -827,6 +899,11 @@ const executeMerge = async () => {
 const showCreateModal = ref(false);
 const creating = ref(false);
 const createForm = ref({ name: '', entityTypeId: 0, description: '' });
+
+const matchingEntities = computed(() => {
+    const name = createForm.value.name.trim().toLocaleLowerCase();
+    return name ? entities.value.filter(entity => entity.name.trim().toLocaleLowerCase() === name) : [];
+});
 
 const openCreateModal = () => {
     createForm.value = { name: '', entityTypeId: 0, description: '' };
@@ -937,8 +1014,14 @@ const relPredicates = computed(() => {
     return Array.from(preds).sort();
 });
 
+const connectionSearch = ref('');
 const relFilteredRelationships = computed(() => {
     let rels = relData.value.relationships;
+    const search=connectionSearch.value.trim().toLowerCase();
+    if(search){
+        const matched=new Set(relData.value.entities.filter(e=>e.name.toLowerCase().includes(search)).map(e=>e.id));
+        rels=rels.filter(r=>matched.has(r.source)||matched.has(r.target)||r.predicate?.toLowerCase().includes(search));
+    }
     if (relSelectedResourceId.value) rels = rels.filter(r => r.resource_id === relSelectedResourceId.value);
     if (relSelectedPredicate.value) rels = rels.filter(r => r.predicate === relSelectedPredicate.value);
     if (relSelectedEntityType.value) {
@@ -981,10 +1064,18 @@ const refreshRelationships = async () => {
     if (relViewMode.value === 'graph') nextTick(buildGraph);
 };
 
+const stopListening = onExtractionComplete((id) => {
+    if (!relSelectedProjectId.value || relResources.value.some(resource => resource.id === id)) {
+        void refreshRelationships();
+    }
+});
+onBeforeUnmount(stopListening);
+
 // Graph canvas: pan/zoom, hit-testing, selection/focus and rendering live in
 // useGraphCanvas (interaction layer) + graphEngine (pure layout/drawing)
 const {
     canvasRef,
+    keyboardLabel,
     zoom,
     activeEntityIds,
     buildGraph,
@@ -1009,6 +1100,7 @@ const {
 
 // ==================== WATCHERS ====================
 watch(relSelectedProjectId, async (projectId) => {
+    sourcePreview.value=undefined;
     relSelectedResourceId.value = 0;
     relSelectedEntityType.value = '';
     relSelectedPredicate.value = '';
@@ -1020,7 +1112,7 @@ watch(relSelectedProjectId, async (projectId) => {
     await refreshRelationships();
 });
 
-watch([relSelectedResourceId, relSelectedEntityType, relSelectedPredicate, checkedEntityIds], () => {
+watch([connectionSearch, relSelectedResourceId, relSelectedEntityType, relSelectedPredicate, checkedEntityIds], () => {
     // Clear graph selection/focus when filters change
     clearSelection();
     if (relViewMode.value === 'graph') nextTick(buildGraph);
@@ -1032,6 +1124,15 @@ watch(relViewMode, (mode) => {
 
 
 // ==================== LIFECYCLE ====================
+watch([() => route.query.entityId, loading], ([id, busy]) => {
+    if (busy || !id) return;
+    const entity = entities.value.find(item => item.id === Number(id));
+    if (!entity) return;
+    selectedType.value = null;
+    searchTerm.value = entity.name;
+    if (expandedId.value !== entity.id) void toggleExpand(entity);
+}, { immediate: true });
+
 onMounted(async () => {
     // Load entities data
     try {

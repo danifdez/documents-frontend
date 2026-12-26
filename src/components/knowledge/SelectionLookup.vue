@@ -47,16 +47,20 @@
                 <template v-else-if="activeTab === 'kb'">
                     <div v-if="kbResults.length === 0" class="px-4 py-5 text-center">
                         <p class="text-xs text-text-muted">No Knowledge Base entries found</p>
+                        <button @click="cancelLookup" class="mr-3 text-xs">Cancel</button>
                         <button @click="createKBEntry"
                             class="mt-2 text-xs text-accent hover:underline cursor-pointer">
                             Create new entry with this term
                         </button>
                     </div>
-                    <button type="button" v-for="entry in kbResults" :key="entry.id" @click="goToEntry(entry.id)"
+                    <div v-for="entry in kbResults" :key="entry.id" class="flex items-center border-b border-border">
+                    <button type="button" @click="goToEntry(entry.id)"
                         class="block w-full text-left px-4 py-3 border-b border-border last:border-0 cursor-pointer hover:bg-surface transition-colors">
                         <span class="block text-xs font-medium text-text-primary line-clamp-1">{{ entry.title }}</span>
                         <span v-if="entry.summary" class="block text-xs text-text-muted mt-0.5 line-clamp-2">{{ entry.summary }}</span>
                     </button>
+                    <button class="shrink-0 p-2 text-xs text-accent" @click="preview(entry)">Open beside</button>
+                    </div>
                 </template>
 
                 <!-- Wikipedia result -->
@@ -86,11 +90,26 @@
             </div>
 
         </div>
+        <aside v-if="beside" aria-label="Knowledge preview" class="fixed z-40 top-14 bottom-0 right-0 w-96 max-w-full border-l border-border bg-surface-elevated shadow-lg overflow-auto p-5 text-sm" @keydown.esc="closePreview">
+            <div class="flex gap-2 items-center mb-5">
+                <button class="text-accent mr-auto" @click="goToEntry(beside.id)">Open entry</button>
+                <button v-if="insert && !previewLoading && !previewError" class="btn-secondary" @click="linkSelection">Link selected text</button>
+                <button ref="dismiss" class="icon-control" aria-label="Close knowledge preview" @click="closePreview">×</button>
+            </div>
+            <p v-if="stale" role="alert" class="text-xs">The selection changed. Select the text again to link it.</p>
+            <h2 class="text-xl font-semibold break-words">{{beside.title}}</h2>
+            <p class="text-text-muted my-3">{{beside.summary}}</p>
+            <p v-if="previewError" role="alert">Could not load the entry. <button class="text-accent" @click="preview(beside)">Retry</button></p>
+            <p v-else-if="previewLoading" role="status">Loading…</p>
+            <div v-else class="prose break-words" v-html="safeContent" />
+        </aside>
     </Teleport>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { captureReference } from './selectionReference';
+import DOMPurify from 'dompurify';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useKnowledgeBase, type KnowledgeEntry } from '../../services/knowledge/useKnowledgeBase';
 import { useWikipedia, type WikipediaResult } from '../../services/knowledge/useWikipedia';
@@ -101,9 +120,63 @@ const router = useRouter();
 const route = useRoute();
 
 const isAllowedRoute = () => {
-    return route.path.startsWith('/document/');
+    return route.path.startsWith('/document/') || route.path.startsWith('/resource/');
 };
-const { loadEntries, createEntry } = useKnowledgeBase();
+const { loadEntries, loadEntry, createEntry } = useKnowledgeBase();
+const beside=ref<KnowledgeEntry>();
+const previewError=ref(false);
+const previewLoading=ref(false);
+const dismiss=ref<HTMLButtonElement>();
+let serial=0;
+const safeContent=computed(()=>DOMPurify.sanitize(beside.value?.content||'', {
+    ALLOWED_TAGS:['p','br','strong','em','s','h1','h2','h3','ul','ol','li','blockquote','code','pre','table','thead','tbody','th','tr','td'],
+    ALLOWED_ATTR:[]
+}));
+const insert = ref<ReturnType<typeof captureReference>>();
+const stale = ref(false);
+let savedRange: Range | undefined;
+
+function cancelLookup() {
+    hide();
+    if (savedRange?.startContainer.isConnected && savedRange.endContainer.isConnected) {
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(savedRange);
+    }
+    savedRange = undefined;
+    insert.value = undefined;
+}
+
+function linkSelection() {
+    if (!beside.value || !insert.value) return;
+    if (!insert.value(beside.value.id)) {
+        stale.value = true;
+        insert.value = undefined;
+        return;
+    }
+    closePreview();
+}
+
+function closePreview(){
+    savedRange = undefined;
+    insert.value = undefined;
+    serial++;
+    beside.value=undefined;
+}
+watch(()=>route.path,closePreview);
+async function preview(entry:KnowledgeEntry){
+    hide();
+    const id=++serial;
+    beside.value=entry;
+    previewError.value=false;
+    previewLoading.value=true;
+    void nextTick(()=>dismiss.value?.focus());
+    try {
+        const full=await loadEntry(entry.id);
+        if(serial===id)beside.value=full;
+    } catch { if(serial===id)previewError.value=true; }
+    finally {if(serial===id)previewLoading.value=false}
+}
 const { search: searchWiki } = useWikipedia();
 
 const visible = ref(false);
@@ -132,9 +205,13 @@ const onContextMenu = (e: MouseEvent) => {
     const text = selection?.toString().trim() ?? '';
 
     if (!text || text.length < 2) return;
+    if(route.path.startsWith('/resource/') && !(e.target instanceof Element && e.target.closest('.pdf-text, .ProseMirror, .html-content, [data-transcript]')))return;
 
     // Prevent default browser context menu
     e.preventDefault();
+    stale.value = false;
+    savedRange = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined;
+    insert.value = savedRange ? captureReference(savedRange) : undefined;
 
     selectedText.value = text.length > 80 ? text.slice(0, 80) + '…' : text;
 
@@ -148,7 +225,7 @@ const onContextMenu = (e: MouseEvent) => {
     // Keep within viewport
     x = Math.max(margin, Math.min(x, window.innerWidth - popupWidth - margin));
 
-    pos.value = { x, y };
+    pos.value = { x, y: Math.min(y, Math.max(8,window.innerHeight-380)) };
     activeTab.value = null;
     kbResults.value = [];
     wikiResult.value = null;

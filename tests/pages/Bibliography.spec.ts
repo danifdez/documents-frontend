@@ -58,8 +58,8 @@ describe('bibliography', () => {
     expect(screen.getByRole('link', { name: /catalog.pdf/ }).getAttribute('href')).toBe('/resource/16');
     expect(screen.getByRole('link', { name: project.name }).getAttribute('href')).toBe('/project/13');
 
-    await fireEvent.click(button('Globales'));
-    const search = screen.getByRole('textbox', { name: 'Search bibliography' });
+    await fireEvent.click(button('Global'));
+    const search = screen.getByRole('searchbox', { name: 'Search bibliography' });
     await fireEvent.update(search, 'HOPPER');
     expect(screen.getByText(article.title)).toBeTruthy();
     await fireEvent.click(screen.getByText(article.title));
@@ -68,7 +68,7 @@ describe('bibliography', () => {
     expect(screen.getByText(article.doi)).toBeTruthy();
 
     await fireEvent.update(search, '');
-    await fireEvent.click(button('Proyecto'));
+    await fireEvent.click(button('Project'));
     expect(screen.getByText(book.title)).toBeTruthy();
     expect(screen.queryAllByText(article.title)).toHaveLength(1);
   });
@@ -91,10 +91,10 @@ describe('bibliography', () => {
       return { data: {} };
     });
 
-    await fireEvent.click(button('+ Añadir'));
-    await fireEvent.update(screen.getByLabelText('Tipo de elemento'), 'book');
-    await fireEvent.update(screen.getByPlaceholderText('Título del trabajo'), 'Reading rooms');
-    await fireEvent.update(screen.getByLabelText('Clave BibTeX'), 'rooms2026');
+    await fireEvent.click(button('New entry'));
+    await fireEvent.update(screen.getByLabelText('Item type'), 'book');
+    await fireEvent.update(screen.getByPlaceholderText('Title of the work'), 'Reading rooms');
+    await fireEvent.update(screen.getByLabelText('BibTeX key'), 'rooms2026');
     const add = button('Add entry') as HTMLButtonElement;
     await fireEvent.submit(add.form!);
     expect(await screen.findByRole('heading', { name: 'Reading rooms' })).toBeTruthy();
@@ -102,13 +102,15 @@ describe('bibliography', () => {
       title: 'Reading rooms', entryType: 'book', citeKey: 'rooms2026', projectId: 13,
     }));
 
-    await fireEvent.click(button('Editar'));
-    await fireEvent.update(screen.getByPlaceholderText('Título del trabajo'), 'Open reading rooms');
+    await fireEvent.click(button('Edit'));
+    await fireEvent.update(screen.getByPlaceholderText('Title of the work'), 'Open reading rooms');
     await fireEvent.submit((button('Save changes') as HTMLButtonElement).form!);
     expect(await screen.findByRole('heading', { name: 'Open reading rooms' })).toBeTruthy();
     expect(api.patch).toHaveBeenCalledWith('/bibliography/3', expect.objectContaining({ title: 'Open reading rooms' }));
 
-    await fireEvent.click(button('Eliminar'));
+    await fireEvent.click(button('Delete'));
+    expect(api.delete).not.toHaveBeenCalled();
+    await fireEvent.click(button('Remove reference'));
     await waitFor(() => expect(screen.queryByText('Open reading rooms')).toBeNull());
     expect(api.delete).toHaveBeenCalledExactlyOnceWith('/bibliography/3');
     expect(screen.getByText(article.title)).toBeTruthy();
@@ -121,17 +123,17 @@ describe('bibliography', () => {
       entries.push(imported);
       return { data: imported };
     });
-    await fireEvent.click(await screen.findByRole('button', { name: /Añadir desde recursos/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: /Add from resources/ }));
     expect(screen.queryByText('Catalog source')).toBeNull();
     expect(screen.getByText('Acquisitions')).toBeTruthy();
     await fireEvent.update(screen.getByRole('combobox', { name: 'Filter resources by project' }), '13');
     expect(screen.queryByText('Acquisitions')).toBeNull();
     await fireEvent.update(screen.getByRole('textbox', { name: 'Search resources by title' }), 'not present');
-    expect(screen.getByText('No hay resultados para los filtros aplicados.')).toBeTruthy();
+    expect(screen.getByText('No results match these filters.')).toBeTruthy();
     await fireEvent.update(screen.getByRole('textbox', { name: 'Search resources by title' }), 'ANNUAL');
     expect(screen.getByText('Annual figures')).toBeTruthy();
 
-    await fireEvent.click(button('Añadir'));
+    await fireEvent.click(button('Add'));
     expect(await screen.findByRole('heading', { name: imported.title })).toBeTruthy();
     expect(api.post).toHaveBeenCalledWith('/bibliography/import/resource/17', {});
   });
@@ -140,14 +142,14 @@ describe('bibliography', () => {
     await openBibliography('/project/13/bibliography');
     const tex = '@book{archive, title={Reading rooms}}';
     api.post.mockResolvedValue({ data: [] });
-    await fireEvent.click(button('Importar .bib'));
-    expect((button('Importar') as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(button('Import .bib'));
+    expect((button('Import') as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.change(screen.getByLabelText('Import BibTeX file'), {
       target: { files: [new File([tex], 'archive.bib', { type: 'text/plain' })] },
     });
-    await waitFor(() => expect((button('Importar') as HTMLButtonElement).disabled).toBe(false));
-    await fireEvent.click(button('Importar'));
+    await waitFor(() => expect((button('Import') as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(button('Import'));
     expect(api.post).toHaveBeenCalledWith('/bibliography/import/bibtex', { bibtex: tex, projectId: 13 });
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Importar BibTeX' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Import BibTeX' })).toBeNull());
   });
 });

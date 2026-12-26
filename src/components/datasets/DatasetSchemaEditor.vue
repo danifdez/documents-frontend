@@ -19,9 +19,9 @@
         </div>
 
         <div v-for="(field, index) in fields" :key="index"
-            class="p-3 rounded-lg bg-surface border border-border-light space-y-2">
+            :class="compact ? 'border-b border-border-light pb-2' : 'p-3 rounded-lg bg-surface border border-border-light space-y-2'">
             <div class="flex items-start gap-2">
-                <div class="flex-1 grid grid-cols-[1fr_8rem_4rem] gap-2 items-center">
+                <div class="flex-1 min-w-0 grid grid-cols-[minmax(0,1fr)_minmax(5rem,30%)_4rem] gap-2 items-center">
                     <input aria-label="Field name" v-model="field.name" type="text" placeholder="Field name"
                         @input="generateKey(field)"
                         class="block w-full rounded-lg bg-surface-elevated border border-border px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent" />
@@ -50,6 +50,10 @@
                 </button>
             </div>
 
+            <details :open="!compact || extractionEnabled || field.type === 'select'" class="mt-1">
+            <summary class="text-xs text-text-secondary cursor-pointer" :class="{ 'hidden': !compact }">
+                {{ field.linkedDatasetId ? 'Linked dataset' : 'Field options' }}
+            </summary>
             <!-- Description (used by tabular extraction) -->
             <div class="ml-1">
                 <label :for="`${formId}-description-${index}`" class="block text-xs font-medium text-text-muted mb-1">Description (plain text)</label>
@@ -107,6 +111,7 @@
                     </select>
                 </div>
             </div>
+            </details>
         </div>
 
         <SuggestedColumnsModal :is-open="showSuggestions" :suggestions="suggestions" :existing-keys="existingKeys"
@@ -130,6 +135,7 @@ const formId = useId();
 
 const fields = defineModel<DatasetField[]>({ required: true });
 const props = defineProps<{
+    compact?: boolean;
     sourceMode?: DatasetSourceMode;
     sourceConfig?: DatasetSourceConfig;
     projectId?: number | null;

@@ -96,6 +96,10 @@ export function createChatStore<
     // Whether older history remains beyond what's loaded, per owner.
     const hasMoreByOwner = ref<Record<number, boolean>>({});
     const loadingOlderByOwner = ref<Record<number, boolean>>({});
+    const stopping=ref(new Set<number>());
+    const isActiveStopping=computed(()=>activeId.value!=null&&stopping.value.has(activeId.value));
+    const outcome=ref<Record<number,string>>({});
+    const activeOutcome=computed(()=>activeId.value==null?'':outcome.value[activeId.value]||'');
     const pendingByOwner = ref<Record<number, boolean>>({});
     const pendingExecutionByOwner = ref<Record<number, string>>({});
     const executionProgressByOwner = ref<Record<number, ExecutionProgress>>({});
@@ -154,6 +158,20 @@ export function createChatStore<
         progressTimers.delete(ownerId);
     }
 
+    async function terminal(ownerId:number,executionId:string,status:string){
+        if(!['completed','failed','cancelled'].includes(status)||pendingExecutionByOwner.value[ownerId]!==executionId)return;
+        if(status!=='cancelled'){
+            const {messages}=await api.getMessages(ownerId,{limit:MESSAGE_PAGE_SIZE});
+            if(pendingExecutionByOwner.value[ownerId]!==executionId)return;
+            const cached=messagesByOwner.value[ownerId]??[];
+            const ids=new Set(cached.map(m=>m.id));
+            messagesByOwner.value[ownerId]=[...cached,...messages.filter(m=>!ids.has(m.id))];
+        }
+        outcome.value[ownerId]=status==='cancelled'?'Cancelled. Completed actions are kept.':status==='failed'?'Execution failed. Review the conversation before retrying.':stopping.value.has(ownerId)?'Execution completed before it could be stopped.':'';
+        clearPending(ownerId);
+        confirmationsByOwner.value[ownerId]=[];
+    }
+
     async function pollExecutionProgress(
         ownerId: number,
         executionId: string,
@@ -166,6 +184,7 @@ export function createChatStore<
                     ...executionProgressByOwner.value,
                     [ownerId]: progress,
                 };
+                await terminal(ownerId,executionId,progress?.runtime?.status);
             }
         } catch {
             // The final socket publication remains authoritative if polling is unavailable.
@@ -195,6 +214,7 @@ export function createChatStore<
 
     function clearPending(ownerId: number): void {
         stopProgressPolling(ownerId);
+        stopping.value.delete(ownerId);
         pendingByOwner.value = {
             ...pendingByOwner.value,
             [ownerId]: false,
@@ -221,7 +241,8 @@ export function createChatStore<
                     [ownerId]: [...arr, message],
                 };
             }
-            clearPending(ownerId);
+            if(stopping.value.has(ownerId))outcome.value[ownerId]='Response received before cancellation.';
+            if(!event.executionId||event.executionId===pendingExecutionByOwner.value[ownerId])clearPending(ownerId);
             // Bump lastSeenAt locally so the sidebar reorders without a refresh.
             const idx = owners.value.findIndex((a) => a.id === ownerId);
             if (idx >= 0) {
@@ -248,7 +269,9 @@ export function createChatStore<
             (event: Record<string, unknown>) => {
                 const ownerId = event.ownerId;
                 if (event.taskType !== taskType || typeof ownerId !== 'number') return;
-                clearPending(ownerId);
+                const current=pendingExecutionByOwner.value[ownerId];
+                if(!current || (event.rootExecutionId && event.rootExecutionId!==current))return;
+                stopping.value.add(ownerId);
                 confirmationsByOwner.value = {
                     ...confirmationsByOwner.value,
                     [ownerId]: [],
@@ -317,9 +340,12 @@ export function createChatStore<
         }
     }
 
+    const sending=new Set<number>();
     async function sendMessage(content: string) {
         if (activeId.value == null) return;
         const id = activeId.value;
+        if(sending.has(id)||pendingByOwner.value[id])return false;
+        sending.add(id);
         try {
             const { userMessage, executionId } = await api.sendMessage(id, content);
             const arr = messagesByOwner.value[id] ?? [];
@@ -327,14 +353,19 @@ export function createChatStore<
                 ...messagesByOwner.value,
                 [id]: [...arr, userMessage],
             };
+            outcome.value[id]='';
             pendingByOwner.value = { ...pendingByOwner.value, [id]: true };
             pendingExecutionByOwner.value = {
                 ...pendingExecutionByOwner.value,
                 [id]: executionId,
             };
             void pollExecutionProgress(id, executionId);
+            return true;
         } catch (e: unknown) {
             error.value = getErrorMessage(e) || 'Failed to send message';
+            return false;
+        } finally {
+            sending.delete(id);
         }
     }
 
@@ -342,13 +373,17 @@ export function createChatStore<
         if (activeId.value == null) return;
         const ownerId = activeId.value;
         const executionId = pendingExecutionByOwner.value[ownerId];
-        if (!executionId) return;
-        await cancellationApi.cancel(executionId);
-        clearPending(ownerId);
-        confirmationsByOwner.value = {
-            ...confirmationsByOwner.value,
-            [ownerId]: [],
-        };
+        if (!executionId||stopping.value.has(ownerId)) return;
+        stopping.value.add(ownerId);
+        try{
+            const result=await cancellationApi.cancel(executionId);
+            if(pendingExecutionByOwner.value[ownerId]!==executionId)return;
+            confirmationsByOwner.value[ownerId]=[];
+            await terminal(ownerId,executionId,result.status);
+        }catch(e){
+            if(pendingExecutionByOwner.value[ownerId]===executionId)stopping.value.delete(ownerId);
+            throw e;
+        }
     }
 
     async function decideConfirmation(
@@ -379,6 +414,8 @@ export function createChatStore<
         owners.value = owners.value.filter((a) => a.id !== id);
         delete messagesByOwner.value[id];
         delete pendingByOwner.value[id];
+        stopping.value.delete(id);
+        delete outcome.value[id];
         stopProgressPolling(id);
         const progress = { ...executionProgressByOwner.value };
         delete progress[id];
@@ -413,6 +450,8 @@ export function createChatStore<
         activeHasMore,
         activeLoadingOlder,
         isActivePending,
+        isActiveStopping,
+        activeOutcome,
         activeConfirmations,
         activeExecutionProgress,
         load,

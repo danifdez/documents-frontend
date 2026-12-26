@@ -128,7 +128,7 @@ const persist = async (
 ) => {
     try {
         await saveDocument(String(documentModel.value.id), data);
-        if (updateLocalDocument) {
+        if (updateLocalDocument && data.content === pendingContent) {
             Object.assign(documentModel.value, data);
         }
         savedSuccessfully.value = true;
@@ -136,8 +136,9 @@ const persist = async (
         setTimeout(() => {
             savedSuccessfully.value = false;
         }, 3000);
-    } catch {
+    } catch (error) {
         notification.error(failureMessage);
+        throw error;
     } finally {
         isSaving.value = false;
     }
@@ -182,7 +183,14 @@ const handleNameChange = () => {
     nameAutoSave.trigger();
 };
 
+async function flush() {
+    const contentSaved=await contentAutoSave.flush();
+    const nameSaved=await nameAutoSave.flush();
+    return contentSaved && nameSaved;
+}
+
 defineExpose({
+    flush,
     search: (text: string) => editor.value?.search(text) ?? 0,
     scrollTo: (index: number) => editor.value?.scrollTo(index),
     clearHighlights: () => editor.value?.clearHighlights(),

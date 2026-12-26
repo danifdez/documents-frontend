@@ -1,4 +1,4 @@
-import type { OfflineEntity } from '../../types/offline';
+import type { OfflineEntity, OfflinePendingChange } from '../../types/offline';
 // Offline storage via Electron filesystem (IPC to main process)
 // Same exported API as before — consumers don't need to change.
 
@@ -49,6 +49,10 @@ export async function getAllPendingChanges(wsId: string) {
 
 export async function countPendingChanges(wsId: string): Promise<number> {
   return window.electronAPI.offlineCountPendingChanges(wsId);
+}
+
+export function acknowledgeChanges(wsId: string, changes: OfflinePendingChange[],rejected?: OfflinePendingChange[]) {
+  return window.electronAPI.offlineAcknowledgeChanges(wsId, changes,rejected);
 }
 
 export async function clearPendingChanges(wsId: string) {

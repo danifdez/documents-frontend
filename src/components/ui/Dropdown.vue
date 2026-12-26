@@ -1,7 +1,7 @@
 <template>
     <div class="relative inline-block text-left" ref="dropdownRef" @keydown.esc.stop="dismiss">
         <div ref="triggerRef" @click="toggleDropdown" @keydown.down.stop.prevent="openFromKeyboard">
-            <slot name="trigger">
+            <slot name="trigger" :open="isOpen">
                 <Button v-if="!showDots" aria-haspopup="menu" :aria-expanded="isOpen">
                     {{ label }}
                     <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 ml-1.5" fill="none" viewBox="0 0 24 24"
@@ -20,7 +20,7 @@
         </div>
 
         <Transition name="dropdown">
-            <div v-show="isOpen" ref="menuRef"
+            <div v-show="isOpen" ref="menuRef" @click="onSelection"
                 @keydown.down.prevent="moveFocus(1)" @keydown.up.prevent="moveFocus(-1)"
                 class="origin-top-right absolute right-0 mt-2 w-48 rounded-xl shadow-lg shadow-black/8 bg-surface-elevated border border-border overflow-hidden z-10"
                 :class="menuClassName" role="menu" aria-orientation="vertical" :aria-label="label"
@@ -60,6 +60,10 @@ const isOpen = ref(false);
 const dropdownRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLElement | null>(null);
 const menuRef = ref<HTMLElement | null>(null);
+
+function onSelection(event: MouseEvent) {
+    if ((event.target as HTMLElement).closest('[role="menuitem"]')) isOpen.value = false;
+}
 
 function moveFocus(step: number) {
     const items = [...(menuRef.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];

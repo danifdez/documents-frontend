@@ -37,7 +37,11 @@ export function useLookup() {
     const results = ref<LookupResult[]>([]);
     const isLoading = ref(false);
 
+    let latest = 0;
+    let cancelPrevious: (() => void) | undefined;
     const lookup = async (term: string, projectId?: number): Promise<void> => {
+        const current = ++latest;
+        cancelPrevious?.();
         isLoading.value = true;
         results.value = [];
 
@@ -83,6 +87,11 @@ export function useLookup() {
             let unsubscribe: () => void = () => undefined;
             unsubscribe = subscribeExecutionPublication('searchResponse', onResponse);
 
+            cancelPrevious = () => {
+                clearTimeout(timeout);
+                unsubscribe();
+                resolve([]);
+            };
             apiClient.post('/model/semantic-search', {
                 query: term,
                 projectId,
@@ -96,7 +105,11 @@ export function useLookup() {
         });
 
         try {
-            const [naturalResults, ragResults] = await Promise.all([naturalSearch, ragSearch]);
+            const naturalResults = await naturalSearch;
+            if (current !== latest) return;
+            results.value = naturalResults;
+            const ragResults = await ragSearch;
+            if (current !== latest) return;
 
             // Merge and deduplicate
             const merged: LookupResult[] = [];
@@ -124,9 +137,12 @@ export function useLookup() {
             merged.sort((a, b) => b.score - a.score);
             results.value = merged;
         } finally {
-            isLoading.value = false;
+            if (current === latest) {
+                cancelPrevious = undefined;
+                isLoading.value = false;
+            }
         }
     };
 
-    return { results, isLoading, lookup };
+    return { results, isLoading, lookup, cancel: () => { latest++; cancelPrevious?.(); cancelPrevious = undefined; isLoading.value = false; } };
 }

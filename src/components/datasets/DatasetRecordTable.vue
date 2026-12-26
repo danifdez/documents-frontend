@@ -39,7 +39,8 @@
                     </tr>
                     <tr v-for="record in records" :key="record.id"
                         class="hover:bg-surface-hover transition-colors group"
-                        :class="{ 'bg-accent-subtle/30': selectedIds.has(record.id) }">
+                        :class="{ 'bg-accent-subtle/30': selectedIds.has(record.id), 'bg-accent-subtle':comparison?.linked.has(record.id) }"
+                        :style="comparison?.linked.has(record.id)?{boxShadow:'inset 3px 0 var(--color-accent)'}:undefined">
                         <td class="px-2 py-2.5 text-center">
                             <input :aria-label="`Select record ${record.id}`" type="checkbox" :checked="selectedIds.has(record.id)"
                                 @change="toggleSelect(record.id)"
@@ -67,6 +68,10 @@
                         <td class="px-4 py-2.5 text-text-muted text-xs">
                             <div class="flex items-center justify-between gap-1 group/idcell">
                                 <span>{{ record.id }}</span>
+                                <span v-if="comparison" class="ml-1 text-xs" :class="comparison.linked.has(record.id)?'text-accent':'text-text-muted'"
+                                    :title="comparison.ambiguous.has(record.id)?'Non-unique key':comparison.matched.has(record.id)?'Matching key':'No match on visible pages'">
+                                    {{comparison.ambiguous.has(record.id)?'≈':comparison.matched.has(record.id)?'✓':'–'}}
+                                </span>
                                 <button v-if="showStatusColumn && record.sourceResourceId != null"
                                     type="button" @click.stop="onReExtractRow(record.id)"
                                     class="p-0.5 rounded opacity-0 group-hover/idcell:opacity-100 text-text-muted hover:text-accent hover:bg-accent-subtle transition-opacity cursor-pointer"
@@ -157,12 +162,14 @@
                                             </button>
                                             <span v-else-if="linkedDataLoading"
                                                 class="text-[10px] text-text-muted italic">loading...</span>
-                                            <span v-else class="text-text-secondary">{{ record.data[field.key] }}</span>
+                                            <span v-else class="text-text-secondary">
+                                                {{ record.data[field.key] }}
+                                                <span class="ml-1 text-xs text-text-muted">{{ linkStatus(field, record.data[field.key]) }}</span>
+                                            </span>
                                         </span>
                                         <!-- Null with extraction context = "not found" -->
                                         <span v-else-if="isExtractedNull(record, field)"
-                                            class="text-text-muted italic text-xs"
-                                            :title="record.extractionStatus === 'failed' ? (record.extractionError || 'Extraction failed') : ''">
+                                            class="text-text-muted italic text-xs">
                                             not found
                                         </span>
                                         <!-- Normal field -->
@@ -170,7 +177,9 @@
                                     </div>
                                     <!-- Anchor + edited badges -->
                                     <div class="flex items-center gap-1 shrink-0" v-if="record.cellMetadata?.[field.key]">
-                                        <span v-if="record.cellMetadata[field.key].editedByUser"
+                                        <button v-if="record.cellMetadata[field.key].proposal" type="button" @click.stop="openAnchor(record, field, $event)"
+                                            class="px-1 text-[11px] text-accent bg-accent-subtle rounded">Review</button>
+                                        <span v-else-if="record.cellMetadata[field.key].editedByUser"
                                             class="px-1 py-0 rounded text-[9px] font-medium bg-amber-100 text-amber-700"
                                             :title="`Manually edited on ${record.cellMetadata[field.key].extractedAt}`">
                                             edited
@@ -218,7 +227,7 @@
                     Prev
                 </button>
                 <span class="text-xs text-text-muted">Page {{ page }}</span>
-                <button @click="$emit('page', page + 1)" :disabled="records.length < limit"
+                <button @click="$emit('page', page + 1)" :disabled="!records.length || page * limit >= total"
                     class="px-2.5 py-1 text-xs rounded border border-border text-text-secondary hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
                     Next
                 </button>
@@ -232,7 +241,9 @@
             :field-name="anchorPopover.fieldName"
             :value="anchorPopover.value"
             :anchor-rect="anchorPopover.rect"
+            @preview="emit('preview',$event);closeAnchor()"
             @close="closeAnchor"
+            @review="reviewProposal"
             @re-extract="emitReExtract" />
 
         <!-- Linked record popup -->
@@ -290,7 +301,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, watch, computed, nextTick } from 'vue';
-import { useDatasets, type DatasetField, type DatasetRecord, type CellAnchor } from '../../services/datasets/useDatasets';
+import { useDatasets, type DatasetLinkValues, type DatasetField, type DatasetRecord, type CellAnchor } from '../../services/datasets/useDatasets';
 import { useDatasetLinks } from '../../services/datasets/useDatasetLinks';
 import CellAnchorPopover from './CellAnchorPopover.vue';
 
@@ -298,6 +309,8 @@ const { getDataset } = useDatasets();
 const { resolveDatasetLinks } = useDatasetLinks();
 
 const props = defineProps<{
+    comparison?: {matched:Set<number>;linked:Set<number>;ambiguous:Set<number>};
+    saveRow?: (id:number,data:Record<string,unknown>)=>Promise<boolean>;
     schema: DatasetField[];
     records: DatasetRecord[];
     total: number;
@@ -313,8 +326,10 @@ const emit = defineEmits<{
     sort: [field: string];
     bulkDelete: [ids: number[]];
     inlineUpdate: [recordId: number, data: Record<string, unknown>];
+    reviewCell: [recordId: number, fieldKey: string, proposalId: string, accept: boolean];
     reExtractCell: [recordId: number, fieldKey: string];
     reExtractRow: [recordId: number];
+    preview: [anchor:CellAnchor];
 }>();
 
 const onReExtractRow = (recordId: number) => emit('reExtractRow', recordId);
@@ -333,13 +348,15 @@ const anchorPopover = reactive<{
 const isExtractedNull = (record: DatasetRecord, field: DatasetField): boolean => {
     const v = record.data?.[field.key];
     if (v !== null && v !== undefined) return false;
-    return record.sourceResourceId != null;
+    return record.sourceResourceId != null && record.extractionStatus === 'extracted';
 };
 
+let anchorTrigger: HTMLElement | null = null;
 const openAnchor = (record: DatasetRecord, field: DatasetField, event: MouseEvent) => {
     const anchor = record.cellMetadata?.[field.key];
     if (!anchor) return;
     const trigger = (event.currentTarget as HTMLElement) || (event.target as HTMLElement);
+    anchorTrigger = trigger;
     const rect = trigger?.getBoundingClientRect() ?? null;
     anchorPopover.show = true;
     anchorPopover.anchor = anchor;
@@ -351,8 +368,20 @@ const openAnchor = (record: DatasetRecord, field: DatasetField, event: MouseEven
 };
 
 const closeAnchor = () => {
+    if (document.activeElement?.closest('[data-cell-details]')) {
+        anchorTrigger?.focus({ preventScroll: true });
+    }
+    anchorTrigger = null;
     anchorPopover.show = false;
     anchorPopover.anchor = null;
+};
+
+const reviewProposal = (accept: boolean) => {
+    const proposal = anchorPopover.anchor?.proposal;
+    if (proposal && anchorPopover.recordId && anchorPopover.fieldKey) {
+        emit('reviewCell', anchorPopover.recordId, anchorPopover.fieldKey, proposal.id, accept);
+    }
+    closeAnchor();
 };
 
 const emitReExtract = () => {
@@ -363,6 +392,8 @@ const emitReExtract = () => {
 };
 
 // Inline editing
+const originals = new Map<number,Record<string,unknown>>();
+const applying=ref(false);
 const editingCells = ref<Map<string, unknown>>(new Map()); // key: "recordId:fieldKey" -> edited value
 
 const cellKey = (recordId: number, fieldKey: string) => `${recordId}:${fieldKey}`;
@@ -374,6 +405,7 @@ const hasChanges = computed(() => editingCells.value.size > 0);
 const startEdit = async (record: DatasetRecord, field: DatasetField, event: MouseEvent) => {
     if (field.linkedDatasetId) return;
     const key = cellKey(record.id, field.key);
+    if (!originals.has(record.id)) originals.set(record.id,{...record.data});
     if (!editingCells.value.has(key)) {
         editingCells.value.set(key, record.data[field.key] ?? '');
     }
@@ -401,31 +433,34 @@ const blurEdit = (recordId: number, fieldKey: string) => {
 };
 
 const cancelEdits = () => {
-    editingCells.value = new Map();
+    if(applying.value)return;
+    originals.clear();
+    editingCells.value.clear();
 };
 
-const applyEdits = () => {
-    // Group changes by record
-    const changes = new Map<number, Record<string, unknown>>();
-    for (const [key, value] of editingCells.value) {
-        const [ridStr, fieldKey] = key.split(':');
-        const rid = Number(ridStr);
-        if (!changes.has(rid)) {
-            const record = props.records.find(r => r.id === rid);
-            changes.set(rid, { ...record?.data });
+async function applyEdits(){
+    if(applying.value)return;
+    applying.value=true;
+    const edits=new Map(editingCells.value);
+    try {
+        const ids=new Set([...edits.keys()].map(k=>Number(k.split(':')[0])));
+        for(const id of ids){
+            const row=props.records.find(record=>record.id===id);
+            const data={...(row?.data || originals.get(id))};
+            const patch=[...edits].filter(([key])=>key.startsWith(id+':'));
+            for(const [key,value] of patch)data[key.slice(key.indexOf(':')+1)]=value;
+            if(props.saveRow){
+                if(!await props.saveRow(id,data))continue;
+            }else emit('inlineUpdate',id,data);
+            for(const [key,value] of patch){
+                if(Object.is(editingCells.value.get(key),value))editingCells.value.delete(key);
+            }
+            if([...editingCells.value.keys()].some(k=>k.startsWith(id+':')))originals.set(id,data);
+            else originals.delete(id);
         }
-        changes.get(rid)![fieldKey] = value;
-    }
-    for (const [recordId, data] of changes) {
-        emit('inlineUpdate', recordId, data);
-    }
-    editingCells.value = new Map();
-};
+    } finally {applying.value=false;}
+}
 
-// Clear edits when records change
-watch(() => props.records, () => { editingCells.value = new Map(); });
-
-// Selection
 const selectedIds = ref<Set<number>>(new Set());
 
 const allSelected = computed(() =>
@@ -479,7 +514,17 @@ const formatSummary = (val: number): string => {
 defineExpose({ selectedIds, hasChanges, editingCells, cancelEdits, applyEdits });
 
 // Linked data resolution
-const linkedData = ref<Record<string, Record<string, Record<string, unknown>>>>({});
+const linkedData = ref<Record<string, DatasetLinkValues>>({});
+const lookupResult = (field: DatasetField, value: unknown) => {
+    const matches = linkedData.value[getGroupKey(field)];
+    const key = String(value);
+    return matches && Object.prototype.hasOwnProperty.call(matches, key) ? matches[key] : undefined;
+};
+const linkStatus = (field: DatasetField, value: unknown) => {
+    if (value === '') return '—';
+    if (!linkedData.value[getGroupKey(field)]) return 'Lookup unavailable';
+    return lookupResult(field, value) === null ? 'Multiple matches' : 'No match';
+};
 const linkedDataLoading = ref(false);
 
 const linkedFields = () => props.schema.filter(f => f.linkedDatasetId != null && f.linkedDatasetId !== 0);
@@ -494,13 +539,13 @@ const getLinkedDisplay = (field: DatasetField, record: DatasetRecord): string | 
     if (!field.linkedDatasetId) return null;
     const val = record.data[field.key];
     if (val == null || val === '') return null;
-    const data = linkedData.value[getGroupKey(field)]?.[String(val)];
+    const data = lookupResult(field, val);
     if (!data) return null;
-    if (field.linkedDisplayField && data[field.linkedDisplayField] != null) {
+    if (field.linkedDisplayField && data[field.linkedDisplayField] != null && data[field.linkedDisplayField] !== '') {
         return String(data[field.linkedDisplayField]);
     }
     const firstVal = Object.values(data).find(v => typeof v === 'string' && v.length > 0);
-    return firstVal ? String(firstVal) : null;
+    return String(firstVal ?? val);
 };
 
 function groupLinkValues(fields: DatasetField[], records: DatasetRecord[]) {
@@ -524,15 +569,17 @@ function groupLinkValues(fields: DatasetField[], records: DatasetRecord[]) {
 let resolveVersion = 0;
 const resolveAllLinks = async () => {
     const fields = linkedFields();
+    const version = ++resolveVersion;
+    linkedData.value = {};
+    linkedDataLoading.value = false;
     if (fields.length === 0 || props.records.length === 0) return;
 
-    const version = ++resolveVersion;
     linkedDataLoading.value = true;
 
     const byDataset = groupLinkValues(fields, props.records);
 
     // Fetch linked records for each dataset
-    const newLinkedData = { ...linkedData.value };
+    const newLinkedData: Record<string, DatasetLinkValues> = {};
     await Promise.all([...byDataset].map(async ([groupKey, { dsId, lookupField, values }]) => {
         if (values.size === 0) return;
         try {
@@ -548,7 +595,7 @@ const resolveAllLinks = async () => {
 };
 
 // Resolve links when records change
-watch(() => props.records, () => {
+watch([() => props.records, () => props.schema], () => {
     resolveAllLinks();
 }, { immediate: true });
 
@@ -576,7 +623,7 @@ const openLinkedPopup = async (field: DatasetField, record: DatasetRecord) => {
     const val = record.data[field.key];
     if (val == null || val === '') return;
 
-    const data = linkedData.value[getGroupKey(field)]?.[String(val)];
+    const data = lookupResult(field, val);
     if (!data) return;
 
     // Fetch schema if not cached

@@ -99,7 +99,8 @@ describe('thread workspace', () => {
     await fireEvent.update(search, 'missing');
     await fireEvent.keyUp(search, { key: 'Enter' });
     expect(await screen.findByText('No documents yet.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: resource.title })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: resource.title })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Interviews/ })).toBeNull();
     await fireEvent.click(button('Clear filter'));
     expect(screen.getByRole('link', { name: draft.name })).toBeTruthy();
     expect(screen.getByRole('link', { name: canvas.name })).toBeTruthy();
@@ -111,6 +112,7 @@ describe('thread workspace', () => {
     ['New timeline', '/timeline/new?projectId=7'],
   ])('opens %s with its parent context', async (title, path) => {
     const router = await openThread();
+    await fireEvent.click(screen.getAllByRole('button',{name:'New'}).find(el=>el.getAttribute('aria-haspopup')==='menu')!);
     await fireEvent.click(screen.getByTitle(title));
     await waitFor(() => expect(router.currentRoute.value.fullPath).toBe(path));
   });
@@ -130,6 +132,7 @@ describe('thread workspace', () => {
       children.push(created);
       return { data: created };
     });
+    await fireEvent.click(screen.getAllByRole('button',{name:'New'}).find(el=>el.getAttribute('aria-haspopup')==='menu')!);
     await fireEvent.click(screen.getByTitle('New sub-thread'));
     await fireEvent.click(button('Create Thread'));
     expect(api.post).not.toHaveBeenCalled();
@@ -150,7 +153,8 @@ describe('thread workspace', () => {
     await fireEvent.click(button('Save'));
     expect(api.patch).toHaveBeenCalledExactlyOnceWith('/threads/8', { name: 'Revised Fieldwork', description: null });
     expect(await screen.findByRole('heading', { name: 'Revised Fieldwork' })).toBeTruthy();
-    expect(screen.getByText('No description')).toBeTruthy();
+    expect(screen.queryByText('No description')).toBeNull();
+    expect(screen.queryByText(thread.description)).toBeNull();
   });
 
   it.each([
@@ -187,6 +191,8 @@ describe('thread workspace', () => {
     await openThread();
     await chooseAction('Unarchive');
     expect(api.post).toHaveBeenCalledExactlyOnceWith('/threads/8/unarchive');
+    expect(screen.queryByRole('menuitem', { name: 'Unarchive' })).toBeNull();
+    await fireEvent.click(button('More options'));
     expect(await screen.findByRole('menuitem', { name: 'Archive' })).toBeTruthy();
   });
 });

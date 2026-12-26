@@ -1,3 +1,4 @@
+import { paneKey } from '../../../src/composables/useWorkbench';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -57,6 +58,24 @@ const findButton = (wrapper: ReturnType<typeof mountToolbar>['wrapper'], title: 
 describe('EditorToolbar table menu', () => {
     beforeEach(() => {
         setActivePinia(createPinia());
+    });
+
+    it('opens contextual table options from a document pane and dismisses them outside', async () => {
+        const { editor } = createFakeEditor({ inTable: true });
+        const wrapper = mount(EditorToolbar, {
+            attachTo: document.body,
+            props: { editor, context: 'document' },
+            global: { provide: { [paneKey as symbol]: {} } },
+        });
+        try {
+            await wrapper.get('button[title="Table options"]').trigger('click');
+            expect(wrapper.text()).toContain('Insert row above');
+            document.body.click();
+            await wrapper.vm.$nextTick();
+            expect(wrapper.text()).not.toContain('Insert row above');
+        } finally {
+            wrapper.unmount();
+        }
     });
 
     it('inserts a table when the cursor is outside a table', async () => {

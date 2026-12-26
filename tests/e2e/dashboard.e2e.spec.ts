@@ -19,16 +19,13 @@ test.describe('Dashboard', () => {
     await expect(window.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
   });
 
-  test('navigate to datasets through the knowledge menu', async ({ window }) => {
+  test('navigate directly between knowledge base and datasets', async ({ window }) => {
     const topbar = new Topbar(window);
 
-    await topbar.openKnowledge();
-    await expect(topbar.header.getByRole('menu')).toBeVisible();
-    await window.keyboard.press('Escape');
-    await expect(topbar.header.getByRole('menu')).toBeHidden();
-
-    await topbar.goToKnowledgeItem('Datasets');
+    await topbar.openSection('Knowledge base');
+    await expect(window).toHaveURL(/#\/knowledge-base/);
+    await topbar.openSection('Datasets');
     await expect(window).toHaveURL(/#\/datasets/);
-    await expect(window.getByRole('heading', { name: 'Datasets' })).toBeVisible();
+    await expect(window.getByRole('heading', { name: /Datasets/ })).toBeVisible();
   });
 });

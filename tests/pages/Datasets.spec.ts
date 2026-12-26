@@ -45,7 +45,7 @@ describe('datasets catalog', () => {
     const router = await openDatasets();
     await screen.findByText('Census');
     expect(screen.getByText('Spain')).toBeTruthy();
-    await fireEvent.update(screen.getByRole('textbox', { name: /search datasets/i }), '  FIGURES  ');
+    await fireEvent.update(screen.getByRole('searchbox', { name: /search datasets/i }), '  FIGURES  ');
     expect(screen.queryByText('Inventory')).toBeNull();
     expect(screen.getByText('1 datasets')).toBeTruthy();
 
@@ -122,6 +122,7 @@ describe('datasets catalog', () => {
     };
     let providerRequests = 0;
     api.get.mockImplementation(async (path) => {
+      if (path === '/data-sources/5') return { data: { lastSyncStatus: 'success', dataset: { id: 8 } } };
       if (path === '/data-sources/providers') {
         if (++providerRequests === 1) throw new Error('Provider directory offline');
         return { data: [provider] };
@@ -134,6 +135,7 @@ describe('datasets catalog', () => {
         success: true, message: 'Connected', sampleData: [{ date: '2026-01-01', sequence: 7 }],
       } })
       .mockResolvedValueOnce({ data: { id: 5 } })
+      .mockRejectedValueOnce(new Error('Disconnected'))
       .mockResolvedValueOnce({ data: { executionId: 'sync-5' } });
 
     await fireEvent.click(button('Sync Provider'));
@@ -157,6 +159,7 @@ describe('datasets catalog', () => {
     await fireEvent.click(button('Custom'));
     await fireEvent.update(screen.getByLabelText('Cron expression'), '15 4 * * 1');
     await fireEvent.click(button('Create & Sync'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Retry sync' }));
     await waitFor(() => expect(notification.success).toHaveBeenCalledWith('Dataset imported from provider'));
 
     const config = { series: 'cities', format: 'json', includeArchived: false, limit: 25 };
@@ -167,6 +170,7 @@ describe('datasets catalog', () => {
         name: 'City Statistics data', providerType: 'statistics', config, credentials: { token: 'test-token' },
         syncSchedule: '15 4 * * 1', syncStrategy: 'incremental', incrementalKey: 'sequence', projectId: undefined,
       }],
+      ['/data-sources/5/sync'],
       ['/data-sources/5/sync'],
     ]);
   });

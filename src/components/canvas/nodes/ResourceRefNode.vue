@@ -51,7 +51,10 @@ const editText = ref('');
 const inputRef = ref<HTMLTextAreaElement | null>(null);
 
 const navigateToResource = () => {
-  if (node.data.resourceId) router.push(`/resource/${node.data.resourceId}`);
+  if (!node.data.resourceId) return;
+  const page = node.data.sourcePage;
+  const path = '/resource/' + node.data.resourceId;
+  void router.push(page ? path + '?page=' + page : path);
 };
 
 const startEditing = () => {

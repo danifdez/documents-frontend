@@ -1,5 +1,5 @@
 <template>
-    <div class="h-full flex flex-col">
+    <div ref="datasetHost" class="dataset-view h-full flex flex-col">
         <!-- Loading -->
         <div v-if="loading" class="flex-1 flex items-center justify-center">
             <div class="animate-spin rounded-full h-8 w-8 border-2 border-accent border-t-transparent"></div>
@@ -7,9 +7,9 @@
 
         <template v-else-if="dataset">
             <!-- Header bar -->
-            <div class="shrink-0 px-4 py-3 border-b border-border bg-surface-elevated flex items-center justify-between gap-4">
+            <div class="shrink-0 px-3 py-2 border-b border-border bg-surface-elevated flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-3 min-w-0">
-                    <button aria-label="Back to datasets" @click="router.push('/datasets')"
+                    <button v-if="!pane" aria-label="Back to datasets" @click="router.push('/datasets')"
                         class="p-1 rounded text-text-muted hover:text-text-secondary hover:bg-surface-hover transition-colors cursor-pointer shrink-0">
                         <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
@@ -23,7 +23,8 @@
                     <span v-if="dataset.description"
                         class="text-xs text-text-muted truncate hidden lg:inline">{{ dataset.description }}</span>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                    <DatasetBeside v-if="pane" :current="dataset" @open="pane.beside('/datasets/' + $event)" />
                     <button @click="showRecordForm = true"
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-accent-dark text-white text-xs font-medium rounded-lg transition-colors cursor-pointer">
                         <svg class="h-3.5 w-3.5" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -86,7 +87,7 @@
             </div>
 
             <!-- Tabs strip -->
-            <div class="shrink-0 px-4 py-1.5 border-b border-border bg-surface flex items-center gap-1">
+            <div class="shrink-0 px-4 py-1.5 border-b border-border bg-surface flex flex-wrap items-center gap-1">
                 <button v-for="tab in tabs" :key="tab.key"
                     @click="activeTab = tab.key"
                     class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer"
@@ -97,10 +98,21 @@
                     {{ tab.label }}
                 </button>
 
+                <IconButton v-if="activeTab==='data' || activeTab==='charts'" icon="split"
+                    :label="comparing?'Show one view':'Show table and analysis together'"
+                    :active="comparing" @click="toggleComparison" />
+
+                <button v-if="activeTab==='charts' && chartResult && analysisResult && !chartResult.error && !analysisResult.error"
+                    type="button" class="btn-secondary" :aria-pressed="pairResults" @click="pairResults=!pairResults">
+                    {{ pairResults ? 'Single result' : 'Chart + analysis' }}
+                </button>
+
+                <button v-if="activeTab==='charts'" class="btn-secondary" :aria-pressed="optionsOpen" @click="optionsOpen=!optionsOpen">{{ optionsOpen ? 'Hide controls' : 'Show controls' }}</button>
+                <span v-if="restoreWarning" role="status" class="text-xs">{{ restoreWarning }}</span>
                 <!-- Inline actions (selection + edits) - right aligned -->
-                <div class="ml-auto flex items-center gap-2">
+                <div class="ml-auto flex items-center gap-2" :class="{'selection-strip':peers.length&&showTable}">
                     <!-- Selection actions -->
-                    <template v-if="recordTableRef?.selectedIds?.size > 0">
+                    <template v-if="showTable && recordTableRef?.selectedIds?.size > 0">
                         <span class="text-xs font-medium text-accent">{{ recordTableRef.selectedIds.size }} selected</span>
                         <button @click="recordTableRef.selectedIds.clear()"
                             class="text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer">
@@ -131,7 +143,7 @@
             </div>
 
             <!-- Content area -->
-            <div class="flex-1 overflow-auto">
+            <div class="flex-1 overflow-auto" :class="{'dataset-comparison': comparing, stacked: stacked}" :style="{'--table-share': tableShare+'%'}">
                 <!-- Schema editor -->
                 <div v-if="activeTab === 'schema'" class="h-full flex gap-6 p-4 overflow-hidden">
                     <!-- Left: dataset info -->
@@ -146,6 +158,7 @@
                             <input :id="`${formId}-editable-description`" v-model="editableDescription" type="text" placeholder="Optional description"
                                 class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent" />
                         </div>
+                        <Button v-if="schemaDirty" variant="secondary" :disabled="savingSchema" @click="resetSchema">Discard changes</Button>
                         <Button @click="saveSchema" variant="info" :disabled="savingSchema || analyzingSchema">
                             {{ analyzingSchema ? 'Analyzing...' : savingSchema ? 'Saving...' : 'Save' }}
                         </Button>
@@ -166,10 +179,11 @@
                 </div>
 
                 <!-- Data tab -->
-                <div v-if="activeTab === 'data'" class="h-full flex flex-col">
+                <div v-show="showTable" class="h-full min-w-0 min-h-0 flex flex-col overflow-auto">
                     <div class="shrink-0 px-4 py-2 border-b border-border-light bg-surface/50 flex items-center gap-3">
-                        <DatasetFilterBar class="flex-1" :schema="dataset.schema" v-model:filters="filters"
+                        <DatasetFilterBar class="flex-1 min-w-0" :schema="dataset.schema" v-model:filters="filters"
                             v-model:search-term="searchTerm" @apply="applyFilters" @search="applyFilters" />
+                        <ColumnPicker v-if="dataset.schema.length" v-model="hiddenColumns" :fields="dataset.schema" />
                         <button v-if="dataset.sourceMode !== 'manual'"
                             @click="handleExtractAll" :disabled="extractAllCooldown"
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-accent-dark text-white text-xs font-medium rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
@@ -180,24 +194,52 @@
                         </button>
                     </div>
 
-                    <div class="flex-1 overflow-auto">
-                        <DatasetRecordTable ref="recordTableRef" :schema="dataset.schema" :records="records" :total="totalRecords" :page="page"
+                    <div v-if="dataset.sourceMode !== 'manual' && (pendingRowsCount || failedRows.length || retrying)"
+                        class="shrink-0 flex gap-3 px-4 py-2 items-center flex-wrap border-b border-border text-xs" role="status">
+                        <span class="font-medium">Extraction · current page</span>
+                        <progress class="w-28 accent-accent" :max="records.length || 1" :value="completedRows"></progress>
+                        <span>{{completedRows}} extracted</span><span>{{pendingRowsCount}} pending or in progress</span>
+                        <span v-if="failedRows.length" class="text-red-600 dark:text-red-400">{{failedRows.length}} failed</span>
+                        <button v-if="failedRows.length || retrying" class="btn-secondary ml-auto" :disabled="retrying" @click="retryFailed">{{retrying?'Retrying…':'Retry failed'}}</button>
+                    </div>
+                    <div v-if="peers.length" class="flex flex-wrap items-center gap-2 text-xs px-4 py-2 border-b border-border text-text-muted">
+                        <label class="inline-flex items-center gap-2">Match by
+                            <select v-model="matchKey" class="bg-surface text-text-primary border border-border rounded px-2 py-1 max-w-36">
+                                <option value="">Off</option>
+                                <option v-for="field in dataset.schema" :key="field.key" :value="field.key">{{field.name}}</option>
+                            </select>
+                        </label>
+                        <template v-if="comparison">
+                            <span>{{comparison.matched.size}} of {{records.length}} rows match on visible pages</span>
+                            <span v-if="comparison.ambiguous.size" class="text-amber-600">{{comparison.ambiguous.size}} non-unique</span>
+                            <span v-if="comparison.linked.size" class="text-accent">{{comparison.linked.size}} linked to selection</span>
+                        </template>
+                        <span v-else-if="matchKey">Choose a key in the other table</span>
+                        <span v-else>Compare visible pages</span>
+                    </div>
+                    <div class="flex flex-1 min-h-0">
+                      <div class="flex-1 overflow-auto">
+                        <DatasetRecordTable @preview="cellSource=$event" :comparison="comparison" ref="recordTableRef" :schema="visibleColumns" :records="records" :total="totalRecords" :page="page"
                             :limit="limit" :sort-field="sortField" :sort-order="sortOrder"
                             :show-status-column="dataset.sourceMode !== 'manual'"
                             @page="changePage" @sort="toggleSort"
-                            @bulk-delete="confirmBulkDelete" @inline-update="handleInlineUpdate"
+                            @bulk-delete="confirmBulkDelete" :save-row="handleInlineUpdate"
                             @re-extract-row="handleReExtractRow"
-                            @re-extract-cell="handleReExtractCell" />
+                            @review-cell="handleReviewCell" @re-extract-cell="handleReExtractCell" />
+                      </div>
+                      <LinkedSource v-if="cellSource" :id="cellSource.sourceResourceId" :page="cellSource.page ?? undefined"
+                        :quote="cellSource.quote" @close="cellSource=undefined"/>
                     </div>
                 </div>
 
+                <PaneDivider v-if="comparing" label="Resize table and results" v-model="tableShare" :vertical="!stacked"/>
                 <!-- Charts & Analysis tab -->
-                <div v-if="activeTab === 'charts'" class="h-full p-4">
+                <div v-if="activeTab === 'charts'" class="h-full min-h-0 min-w-0 overflow-auto p-2">
                     <div class="flex gap-4 h-full">
                         <!-- Left sidebar -->
-                        <div class="w-72 shrink-0 space-y-3 overflow-y-auto">
+                        <div v-show="optionsOpen" class="w-60 shrink-0 space-y-3 overflow-y-auto">
                             <!-- Charts section -->
-                            <div class="bg-surface-elevated rounded-2xl border border-border p-3 space-y-2">
+                            <div class="bg-surface-elevated rounded-lg border border-border p-3 space-y-2">
                                 <span class="text-[10px] font-semibold text-text-muted uppercase tracking-wider">Charts</span>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <button v-for="ct in chartModes" :key="ct.id" @click="selectChartMode(ct.id)"
@@ -212,7 +254,7 @@
                             </div>
 
                             <!-- Analysis section -->
-                            <div class="bg-surface-elevated rounded-2xl border border-border p-3 space-y-2">
+                            <div class="bg-surface-elevated rounded-lg border border-border p-3 space-y-2">
                                 <span class="text-[10px] font-semibold text-text-muted uppercase tracking-wider">Analysis</span>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <button v-for="op in analysisModes" :key="op.id" @click="visualMode = op.id"
@@ -231,7 +273,7 @@
                                 :schema="dataset.schema" :result="chartResult" :running="chartRunning"
                                 :filters="activeChartFilters" :dataset-id="datasetId" :saved-charts="savedCharts"
                                 :preselected-chart-type="preselectedChartType"
-                                mode="sidebar"
+                                mode="sidebar" :restored-config="restoredChart" @open-view="loadSavedView"
                                 @run="runChartWithFilters" @save="handleSaveChart" @delete-saved-chart="handleDeleteSavedChart" />
 
                             <!-- Analysis config (when an analysis type is selected) -->
@@ -239,19 +281,19 @@
                                 <DatasetStatsPanel v-if="statsOps.includes(visualMode)"
                                     :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
                                     :selected-operation="visualMode" mode="sidebar"
-                                    @run="runAnalysis" />
+                                    @run="runScopedAnalysis" />
                                 <DatasetCorrelationMatrix v-else-if="visualMode === 'correlation'"
                                     :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
                                     mode="sidebar"
-                                    @run="runAnalysis" />
+                                    @run="runScopedAnalysis" />
                                 <DatasetOutlierPanel v-else-if="visualMode === 'outliers'"
                                     :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
                                     mode="sidebar"
-                                    @run="runAnalysis" />
+                                    @run="runScopedAnalysis" />
                                 <DatasetPivotTable v-else-if="visualMode === 'pivot'"
                                     :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
                                     mode="sidebar"
-                                    @run="runAnalysis" />
+                                    @run="runScopedAnalysis" />
                             </template>
 
                             <!-- Save current view button -->
@@ -265,7 +307,7 @@
 
                             <!-- Saved views for current mode -->
                             <div v-if="savedViewsForCurrentMode.length > 0"
-                                class="bg-surface-elevated rounded-2xl border border-border overflow-hidden">
+                                class="bg-surface-elevated rounded-lg border border-border overflow-hidden">
                                 <div class="px-3 py-2 border-b border-border-light bg-surface">
                                     <span class="text-[10px] font-semibold text-text-muted uppercase tracking-wider">Saved</span>
                                 </div>
@@ -288,10 +330,16 @@
                         </div>
 
                         <!-- Right panel: results -->
-                        <div class="flex-1 min-w-0 flex flex-col">
+                        <div class="flex-1 min-w-0 grid" :style="{'--result-share': resultShare+'%'}" :class="{'paired-results':outputs.length>1, stacked:stackedResults}">
+                        <template v-for="(output,i) in outputs" :key="output.mode">
+                        <PaneDivider v-if="i" label="Resize chart and analysis" v-model="resultShare" :vertical="!stackedResults" />
+                        <section :aria-label="output.label+' result'" class="min-w-0 min-h-0 flex flex-col">
+                            <p v-if="output.result && !output.result.error" class="text-xs text-text-secondary py-1 px-2">
+                                {{ scopeLabel(output.chart ? lastChartParams : lastAnalysisParams) }}
+                            </p>
                             <!-- Empty state: no results yet -->
-                            <div v-if="!activeResult && !activeRunning"
-                                class="flex-1 flex items-center justify-center bg-surface-elevated rounded-2xl border border-border">
+                            <div v-if="!output.result && !output.running"
+                                class="flex-1 flex items-center justify-center bg-surface-elevated rounded-lg border border-border">
                                 <div class="text-center">
                                     <svg class="mx-auto h-12 w-12 text-text-muted/30 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v16h16" />
@@ -299,45 +347,47 @@
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4" />
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M16 16v-5" />
                                     </svg>
-                                    <p class="text-sm text-text-muted">{{ activeModeName }}</p>
+                                    <p class="text-sm text-text-muted">{{ output.label }}</p>
                                     <p class="text-xs text-text-muted/70 mt-1">Configure the parameters and click Run</p>
                                 </div>
                             </div>
 
                             <!-- Loading -->
-                            <div v-else-if="activeRunning && !activeResult"
-                                class="flex-1 flex items-center justify-center bg-surface-elevated rounded-2xl border border-border">
+                            <div v-else-if="output.running && !output.result"
+                                class="flex-1 flex items-center justify-center bg-surface-elevated rounded-lg border border-border">
                                 <div class="flex flex-col items-center gap-3">
                                     <div class="animate-spin rounded-full h-8 w-8 border-2 border-accent border-t-transparent"></div>
-                                    <span class="text-sm text-text-muted">Running {{ activeModeName }}...</span>
+                                    <span class="text-sm text-text-muted">Running {{ output.label }}...</span>
                                 </div>
                             </div>
 
                             <!-- Results -->
-                            <div v-else class="flex-1 min-h-0 overflow-hidden bg-surface-elevated rounded-2xl border border-border p-4 flex flex-col">
-                                <DatasetChartBuilder v-if="isChartMode"
+                            <div v-else class="flex-1 min-h-0 overflow-hidden bg-surface-elevated rounded-lg border border-border p-4 flex flex-col">
+                                <DatasetChartBuilder v-if="output.chart"
                                     :schema="dataset.schema" :result="chartResult" :running="chartRunning"
                                     :filters="activeChartFilters" :dataset-id="datasetId" :saved-charts="savedCharts"
-                                    :preselected-chart-type="preselectedChartType"
+                                    :preselected-chart-type="output.mode.slice(6)"
                                     mode="display"
                                     @run="runChartWithFilters" @save="handleSaveChart" @delete-saved-chart="handleDeleteSavedChart" />
-                                <DatasetStatsPanel v-else-if="statsOps.includes(visualMode)"
+                                <DatasetStatsPanel v-else-if="statsOps.includes(output.mode)"
                                     :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
-                                    :selected-operation="visualMode" mode="display"
-                                    @run="runAnalysis" />
-                                <DatasetCorrelationMatrix v-else-if="visualMode === 'correlation'"
-                                    :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
-                                    mode="display"
-                                    @run="runAnalysis" />
-                                <DatasetOutlierPanel v-else-if="visualMode === 'outliers'"
+                                    :selected-operation="output.mode" mode="display"
+                                    @run="runScopedAnalysis" />
+                                <DatasetCorrelationMatrix v-else-if="output.mode === 'correlation'"
                                     :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
                                     mode="display"
-                                    @run="runAnalysis" />
-                                <DatasetPivotTable v-else-if="visualMode === 'pivot'"
+                                    @run="runScopedAnalysis" />
+                                <DatasetOutlierPanel v-else-if="output.mode === 'outliers'"
                                     :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
                                     mode="display"
-                                    @run="runAnalysis" />
+                                    @run="runScopedAnalysis" />
+                                <DatasetPivotTable v-else-if="output.mode === 'pivot'"
+                                    :schema="dataset.schema" :result="analysisResult" :running="analysisRunning"
+                                    mode="display"
+                                    @run="runScopedAnalysis" />
                             </div>
+                        </section>
+                        </template>
                         </div>
                     </div>
                 </div>
@@ -395,7 +445,7 @@
                                         <path v-for="(d, pi) in (allModes.find(m => m.id === inferVisualMode(sv.config))?.paths || ['M4 4v16h16'])" :key="pi" :d="d" />
                                     </svg>
                                     <!-- Name + config summary + date -->
-                                    <button @click="loadAndNavigate(sv)"
+                                    <button @click="loadSavedView(sv)"
                                         class="flex-1 min-w-0 text-left cursor-pointer">
                                         <span class="text-sm font-medium text-text-primary truncate block">{{ sv.name }}</span>
                                         <span class="text-[10px] text-text-muted truncate block">{{ savedViewSummary(sv) }} · {{ new Date(sv.createdAt).toLocaleDateString() }}</span>
@@ -442,9 +492,9 @@
             @cancel="showBulkDeleteModal = false" />
 
         <!-- Re-extract cell confirm (when cell was manually edited) -->
-        <ConfirmModal :is-open="showReExtractCellConfirm" title="Overwrite manual edit?"
-            message="This cell was edited manually. Re-extracting will replace your edit with the model output."
-            confirm-text="Overwrite" cancel-text="Cancel" confirm-variant="warning"
+        <ConfirmModal :is-open="showReExtractCellConfirm" title="Check for a new value?"
+            message="Your manual edit will stay in place. Review the new value when the extraction finishes."
+            confirm-text="Re-extract" cancel-text="Cancel"
             @confirm="confirmReExtractCell" @cancel="showReExtractCellConfirm = false; pendingCellReExtract = null" />
 
         <!-- Schema Change Warning Modal -->
@@ -520,6 +570,19 @@
             </Transition>
         </Teleport>
 
+        <WorkspaceDialog v-if="scopeChoice" label="Choose filters" compact @close="scopeChoice = null">
+            <h2 class="workflow-header font-semibold p-4 border-b border-border">Choose filters</h2>
+            <div class="workflow-fields p-4 text-sm">
+                <p class="font-medium mb-3">{{ scopeChoice.name }}</p>
+                <p>Saved · {{ scopeLabel(savedParams(scopeChoice)) }}</p>
+                <p>Data · {{ scopeLabel(tableScope) }}</p>
+            </div>
+            <div class="workflow-footer flex gap-2 p-4 justify-end">
+                <button class="btn-secondary" @click="scopeChoice = null">Cancel</button>
+                <button class="btn-secondary" @click="executeView(scopeChoice, true)">Use current filters</button>
+                <button class="btn-primary" autofocus @click="executeView(scopeChoice, false)">Use saved filters</button>
+            </div>
+        </WorkspaceDialog>
         <!-- Save View Modal -->
         <Teleport to="body">
             <Transition name="modal">
@@ -530,6 +593,8 @@
                             <h3 class="text-sm font-semibold text-text-primary">Save View</h3>
                         </div>
                         <div class="px-5 py-4">
+                            <p class="text-sm mb-1">{{ dataset?.name }} · {{ visualMode }}</p>
+                            <p class="text-xs mb-3 text-text-secondary">{{ scopeLabel(isChartMode ? lastChartParams : lastAnalysisParams) }} · Recalculates with the latest records when opened.</p>
                             <label :for="`${formId}-save-view-name`" class="block text-xs font-medium text-text-secondary mb-1.5">Name</label>
                             <input :id="`${formId}-save-view-name`" v-model="saveViewName" type="text" placeholder="e.g. Price distribution, Sales correlation..."
                                 class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent"
@@ -553,7 +618,8 @@
 </template>
 
 <script setup lang="ts">
-import { useId, ref, computed, onMounted, onBeforeUnmount, h } from 'vue';
+import PaneDivider from '../components/ui/PaneDivider.vue';
+import { useId, ref, computed, nextTick, onMounted, onBeforeUnmount, h } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
     useDatasets,
@@ -571,7 +637,13 @@ import { connectSocket } from '../services/notifications/notification';
 import { subscribeExecutionPublication } from '../services/notifications/executionPublication';
 import { useNotification } from '../composables/useNotification';
 import Button from '../components/ui/Button.vue';
+import WorkspaceDialog from '../components/ui/WorkspaceDialog.vue';
+import { missingFields, scopeLabel, scopeOf } from '../services/datasets/analysisScope';
 import ConfirmModal from '../components/ui/ConfirmModal.vue';
+import DatasetBeside from '../components/datasets/DatasetBeside.vue';
+import ColumnPicker from '../components/datasets/ColumnPicker.vue';
+import type { CellAnchor } from '../services/datasets/useDatasets';
+import LinkedSource from '../components/resources/LinkedSource.vue';
 import DatasetRecordTable from '../components/datasets/DatasetRecordTable.vue';
 import DatasetRecordForm from '../components/datasets/DatasetRecordForm.vue';
 import DatasetSchemaEditor from '../components/datasets/DatasetSchemaEditor.vue';
@@ -619,6 +691,13 @@ const tabs = [
     { key: 'saved', label: 'Saved', icon: TabIcon(['M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z']) },
 ];
 
+import IconButton from '../components/ui/IconButton.vue';
+import {provideChatSource} from '../composables/useChatSources';
+import { useDatasetComparison } from '../composables/useDatasetComparison';
+import { sessionKey } from '../composables/useWorkbench';
+import { usePane } from '../composables/useWorkbench';
+import { watch } from 'vue';
+const pane=usePane();
 const route = useRoute();
 const router = useRouter();
 const notification = useNotification();
@@ -633,15 +712,31 @@ const {
     extractAll: extractAllApi,
     reExtractRow: reExtractRowApi,
     reExtractCell: reExtractCellApi,
+    reviewCell,
 } = useDatasets();
 const { triggerSync } = useDataSources();
 
 // State
 const dataset = ref<Dataset | null>(null);
+watch(dataset,value=>{if(value)pane?.describe({name:value.name,projectId:value.project?.id});});
 const records = ref<DatasetRecord[]>([]);
 const totalRecords = ref(0);
 const loading = ref(true);
 const activeTab = ref('data');
+const compare=ref(false);
+const tableShare = ref(45), resultShare = ref(50), optionsOpen = ref(true);
+const hostWidth = ref(1920);
+const restoreWarning = ref('');
+const stacked = computed(() => hostWidth.value <= 1080);
+const stackedResults = computed(() => comparing.value || hostWidth.value <= 1150);
+let sizeObserver: ResizeObserver | undefined;
+const comparing=computed(()=>activeTab.value==='charts' && compare.value);
+const showTable=computed(()=>activeTab.value==='data' || comparing.value);
+function toggleComparison(){
+    compare.value=!comparing.value;
+    if (compare.value && pairResults.value) optionsOpen.value=false;
+    activeTab.value='charts';
+}
 const visualMode = ref('summary');
 const preselectedChartType = ref('bar');
 const syncing = ref(false);
@@ -650,9 +745,20 @@ const selectChartMode = (modeId: string) => {
     visualMode.value = modeId;
     preselectedChartType.value = modeId.replace('chart-', '');
 };
-const activeResult = computed(() => isChartMode.value ? chartResult.value : analysisResult.value);
-const activeRunning = computed(() => isChartMode.value ? chartRunning.value : analysisRunning.value);
-const activeModeName = computed(() => allModes.find(m => m.id === visualMode.value)?.label || '');
+const pairResults = ref(false);
+const outputs = computed(() => {
+    const current = visualMode.value;
+    const modeLabel = (mode:string) => allModes.find(m=>m.id===mode)?.label || mode;
+    const panel = (chart:boolean, mode:string, last:string) => ({
+        mode, chart, label:modeLabel(mode),
+        result: mode === last ? (chart ? chartResult.value : analysisResult.value) : null,
+        running: mode === last && (chart ? chartRunning.value : analysisRunning.value),
+    });
+    const main = panel(isChartMode.value,current,isChartMode.value?chartMode.value:analysisMode.value);
+    const other = isChartMode.value ? analysisMode.value : chartMode.value;
+    return pairResults.value && other ? [main,panel(!isChartMode.value,other,other)] : [main];
+});
+const activeResult = computed(() => outputs.value[0].result);
 
 // Pagination & sorting
 const page = ref(1);
@@ -674,6 +780,7 @@ const analyzingSchema = ref(false);
 const showSchemaWarning = ref(false);
 
 // Record table ref
+const cellSource = ref<CellAnchor>();
 const recordTableRef = ref<InstanceType<typeof DatasetRecordTable> | null>(null);
 
 // Record form
@@ -704,9 +811,107 @@ const filteredSavedViews = computed(() => {
     return views;
 });
 
+const schemaDirty=computed(()=>dataset.value && (
+    editableName.value!==dataset.value.name ||
+    editableDescription.value!==(dataset.value.description || '') ||
+    JSON.stringify(editableSchema.value)!==JSON.stringify(dataset.value.schema)
+));
+function resetSchema(){
+    if(!dataset.value)return;
+    editableSchema.value=JSON.parse(JSON.stringify(dataset.value.schema));
+    editableName.value=dataset.value.name;
+    editableDescription.value=dataset.value.description||'';
+}
+pane?.beforeClose(async()=>{
+    if(schemaDirty.value)activeTab.value='schema';
+    else if(recordTableRef.value?.hasChanges)activeTab.value='data';
+    return !savingSchema.value && !schemaDirty.value && !recordTableRef.value?.hasChanges;
+});
 const datasetId = Number(route.params.id);
+const datasetHost=ref<HTMLElement>();
+provideChatSource(()=>{
+    if(!datasetHost.value?.clientWidth||!showTable.value||!dataset.value||!records.value.length)return null;
+    const ids=recordTableRef.value?.selectedIds;
+    const rows=ids?.size?records.value.filter(r=>ids.has(r.id)):records.value;
+    return {path:'/datasets/'+datasetId,name:dataset.value.name+' · '+(ids?.size?'selection':'page '+page.value),content:JSON.stringify(rows.map(r=>r.data))};
+});
+const {peers,key:matchKey,comparison}=useDatasetComparison(()=>({
+    id:datasetId,name:dataset.value?.name||'',fields:showTable.value?dataset.value?.schema||[]:[],
+    records:records.value,selected:recordTableRef.value?.selectedIds??new Set<number>()
+}));
 
+// Keep query text only for the lifetime of the renderer session.
+const viewKey = pane ? sessionKey()+'-dataset-'+datasetId : '';
+const hiddenColumns = ref<string[]>([]);
+const visibleColumns = computed(() => {
+    const fields = dataset.value?.schema ?? [];
+    const visible = fields.filter(f => !hiddenColumns.value.includes(f.key));
+    return visible.length ? visible : fields;
+});
+watch(() => dataset.value?.schema, fields => {
+    if (!fields) return;
+    const valid = fields.filter(f => hiddenColumns.value.includes(f.key));
+    if (valid.length === fields.length || valid.length !== hiddenColumns.value.length)
+        hiddenColumns.value = valid.length === fields.length ? [] : valid.map(f => f.key);
+});
+let resumedSelection: number[] = [];
+function schemaSignature() {
+    return JSON.stringify(dataset.value?.schema.map(({ key, type }) => [key, type]));
+}
+function restoreView(){
+    if(!pane || !route.query.resume) return;
+    try {
+        const state=JSON.parse(sessionStorage.getItem(viewKey)||'{}');
+        if(Number.isSafeInteger(state.page)&&state.page>0)page.value=state.page;
+        if(Array.isArray(state.hidden) && dataset.value){
+            const hidden = dataset.value.schema.filter(f=>state.hidden.includes(f.key));
+            if(hidden.length < dataset.value.schema.length) hiddenColumns.value=hidden.map(f=>f.key);
+        }
+        if (Array.isArray(state.selected) && state.schema === schemaSignature()) {
+            resumedSelection = state.selected.filter(Number.isSafeInteger);
+        }
+        if(typeof state.search==='string')searchTerm.value=state.search;
+        if(dataset.value?.schema.some(f=>f.key===state.key))matchKey.value=state.key;
+        if(Array.isArray(state.filters)){
+            filters.value=state.filters.filter((f:{field:string;operator:string;value:string})=>f && dataset.value?.schema.some(col=>col.key===f.field)
+                && ['eq','contains','gt','gte','lt','lte'].includes(f.operator) && typeof f.value==='string');
+        }
+        const view=JSON.parse(localStorage.getItem(viewKey)||'null');
+        if(!view) return;
+        if(tabs.some(t=>t.key===view.tab)) activeTab.value=view.tab;
+        compare.value=view.compare===true;
+        pairResults.value=view.pair===true;
+        optionsOpen.value=view.options!==false;
+        if (view.tableShare>=30 && view.tableShare<=70) tableShare.value=Number(view.tableShare);
+        if (view.resultShare>=30 && view.resultShare<=70) resultShare.value=Number(view.resultShare);
+        if(dataset.value?.schema.some(f=>f.key===view.sort)){
+            sortField.value=view.sort;
+            sortOrder.value=view.order==='asc'?'asc':'desc';
+        }
+        if(allModes.some(m=>m.id===view.mode)){
+            if(view.mode.startsWith('chart-'))selectChartMode(view.mode);
+            else visualMode.value=view.mode;
+        }
+    } catch { /* Optional preferences. */ }
+}
+watch([activeTab,compare,pairResults,tableShare,resultShare,optionsOpen,sortField,sortOrder,visualMode],()=>{
+    if(!pane)return;
+    try {
+        localStorage.setItem(viewKey, JSON.stringify({tab:activeTab.value,compare:compare.value,pair:pairResults.value,tableShare:tableShare.value,resultShare:resultShare.value,options:optionsOpen.value,
+            sort:sortField.value,order:sortOrder.value,mode:visualMode.value}));
+    } catch { /* Optional preferences. */ }
+});
+function rememberQuery(){
+    if(!pane)return;
+    try{
+        sessionStorage.setItem(viewKey,JSON.stringify({page:page.value,search:searchTerm.value,filters:filters.value,key:matchKey.value,hidden:hiddenColumns.value,
+            schema:schemaSignature(),selected:[...(recordTableRef.value?.selectedIds ?? [])]}));
+    }catch{ /* Storage can be disabled. */ }
+}
+watch([matchKey,hiddenColumns],rememberQuery);
+let recordRequest=0;
 const loadRecords = async () => {
+    const request=++recordRequest;
     if (!dataset.value) return;
     const params: Record<string, unknown> = {
         page: page.value,
@@ -729,6 +934,10 @@ const loadRecords = async () => {
     }
 
     const result = await getRecords(datasetId, params);
+    if(request!==recordRequest)return;
+    const pages=Math.max(1,Math.ceil(result.total/limit.value));
+    if(page.value>pages){page.value=pages;await loadRecords();return;}
+    rememberQuery();
     records.value = result.records;
     totalRecords.value = result.total;
 };
@@ -738,6 +947,25 @@ const extractAllCooldown = ref(false);
 const pendingCellReExtract = ref<{ recordId: number; fieldKey: string } | null>(null);
 const showReExtractCellConfirm = ref(false);
 
+const retrying = ref(false);
+const failedRows = computed(() => records.value.filter(r => r.extractionStatus === 'failed' && r.sourceResourceId));
+const completedRows = computed(() => records.value.filter(r => r.extractionStatus === 'extracted').length);
+async function retryFailed() {
+    if (!dataset.value || retrying.value) return;
+    const id=dataset.value.id;
+    retrying.value=true;
+    const batch=failedRows.value.map(row=>row.id);
+    let errors=0;
+    try {
+        for (const recordId of batch) {
+            if(dataset.value?.id!==id) return;
+            try { await reExtractRowApi(id,recordId); } catch { errors++; }
+        }
+        if(errors) notification.error(errors+' rows could not be queued');
+        else notification.success('Failed rows queued for extraction');
+        await loadRecords();
+    } finally { retrying.value=false; }
+}
 const pendingRowsCount = computed(() => records.value.filter((r) => r.extractionStatus === 'pending' || r.extractionStatus === 'in_progress').length);
 
 const extractAllLabel = computed(() => {
@@ -770,6 +998,17 @@ const handleReExtractRow = async (recordId: number) => {
     } catch {
         notification.error('Failed to re-extract row');
     }
+};
+
+const handleReviewCell = async (recordId: number, fieldKey: string, proposalId: string, accept: boolean) => {
+    if (!dataset.value) return;
+    try {
+        await reviewCell(dataset.value.id, recordId, fieldKey, proposalId, accept);
+        notification.success(accept ? 'New value applied' : 'Manual edit kept');
+    } catch {
+        notification.error('Could not apply this decision. Check the latest value and try again.');
+    }
+    await loadRecords();
 };
 
 const handleReExtractCell = async (recordId: number, fieldKey: string, force = false) => {
@@ -886,9 +1125,7 @@ const applySchemaChange = async () => {
             description: editableDescription.value.trim() || undefined,
             schema: editableSchema.value,
         });
-        editableName.value = dataset.value.name;
-        editableDescription.value = dataset.value.description || '';
-        editableSchema.value = [...dataset.value.schema];
+        resetSchema();
         schemaAnalysis.value = null;
         notification.success('Schema updated');
     } catch {
@@ -920,9 +1157,12 @@ const handleInlineUpdate = async (recordId: number, data: Record<string, unknown
     try {
         await updateRecord(datasetId, recordId, data);
         notification.success('Record updated');
-        await loadRecords();
+        const row=records.value.find(r=>r.id===recordId);
+        if(row)row.data={...data};
+        return true;
     } catch {
         notification.error('Failed to update record');
+        return false;
     }
 };
 
@@ -981,14 +1221,45 @@ const handleImported = () => {
 };
 
 // Generic asynchronous execution runner.
-const createExecutionRunner = (errorMsg: string) => {
+const createExecutionRunner = (errorMsg: string, kind: 'chart' | 'analysis') => {
+    const key = viewKey + '-' + kind;
+    async function resume() {
+        if (!pane || !route.query.resume) return;
+        const request = ++generation;
+        try {
+            const saved = JSON.parse(localStorage.getItem(key) || 'null');
+            if (!saved || typeof saved.id !== 'string' || !/^[\w-]+$/.test(saved.id) || !allModes.some(m=>m.id===saved.mode)) return;
+            const response = await getStatsResult(datasetId,saved.id);
+            if(request!==generation)return;
+            if(response.status!=='completed' || !response.result || saved.schema!==schemaSignature()) throw new Error('Result unavailable');
+            mode.value=saved.mode;
+            result.value=response.result;
+            lastOperation.value=saved.operation;
+            lastParams.value=JSON.parse(sessionStorage.getItem(key)||'{}');
+        } catch {
+            if(request===generation){
+                restoreWarning.value='A previous result is unavailable or the schema changed. Review the fields and run again.';
+                optionsOpen.value=true;
+            }
+        }
+    }
     const result = ref<StatsResult | null>(null);
     const running = ref(false);
+    const mode = ref('');
+    let generation = 0;
+    onBeforeUnmount(() => {
+        generation++;
+        if (timer) clearInterval(timer);
+    });
     const lastOperation = ref('');
     const lastParams = ref<Record<string, unknown>>({});
     let timer: ReturnType<typeof setInterval> | null = null;
 
     const run = async (operation: string, params: Record<string, unknown>) => {
+        const current = ++generation;
+        restoreWarning.value='';
+        mode.value = visualMode.value;
+        if (pane) { try { localStorage.removeItem(key); } catch { /* Optional history. */ } }
         running.value = true;
         result.value = null;
         lastOperation.value = operation;
@@ -996,31 +1267,44 @@ const createExecutionRunner = (errorMsg: string) => {
         if (timer) clearInterval(timer);
         try {
             const { executionId } = await requestStats(datasetId, operation, params);
+            if (generation !== current) return;
+            let busy = false;
             timer = setInterval(async () => {
+                if (busy) return;
+                busy = true;
                 try {
                     const { status, result: r } = await getStatsResult(datasetId, executionId);
+                    if (generation !== current) return;
                     if (status === 'completed') {
                         result.value = r;
+                        if (pane && r && !r.error) {
+                            try {
+                                localStorage.setItem(key,JSON.stringify({id:executionId,operation,mode:mode.value,schema:schemaSignature()}));
+                                sessionStorage.setItem(key,JSON.stringify(lastParams.value));
+                            } catch { /* Results are fetched again from the service when available. */ }
+                        }
                         running.value = false;
                         if (timer) clearInterval(timer);
-                    } else if (status === 'failed') {
+                    } else if (status === 'failed' || status === 'cancelled') {
                         result.value = { error: errorMsg };
                         running.value = false;
                         if (timer) clearInterval(timer);
                     }
                 } catch { /* keep polling */ }
+                finally { busy = false; }
             }, 2000);
         } catch {
+            if (generation !== current) return;
             notification.error(errorMsg);
             running.value = false;
         }
     };
 
-    return { result, running, run, lastOperation, lastParams };
+    return { result, mode, running, run, resume, lastOperation, lastParams };
 };
 
 // Charts
-const { result: chartResult, running: chartRunning, run: runChart, lastParams: lastChartParams } = createExecutionRunner('Chart generation failed');
+const { resume: resumeChart, mode: chartMode, result: chartResult, running: chartRunning, run: runChart, lastParams: lastChartParams } = createExecutionRunner('Chart generation failed','chart');
 
 const activeChartFilters = computed(() => {
     return filters.value
@@ -1028,16 +1312,11 @@ const activeChartFilters = computed(() => {
         .map(f => ({ field: f.field, operator: f.operator, value: f.value }));
 });
 
-const runChartWithFilters = (operation: string, params: Record<string, unknown>) => {
-    const filtersPayload = activeChartFilters.value;
-    if (filtersPayload.length > 0) {
-        params.filters = filtersPayload;
-    }
-    if (searchTerm.value) {
-        params.search = searchTerm.value;
-    }
-    runChart(operation, params);
-};
+const tableScope = computed(() => scopeOf({ filters: activeChartFilters.value, search: searchTerm.value }));
+const runChartWithFilters = (operation: string, params: Record<string, unknown>) =>
+    runChart(operation, { ...params, ...tableScope.value });
+const runScopedAnalysis = (operation: string, params: Record<string, unknown>) =>
+    runAnalysis(operation, { ...params, ...tableScope.value });
 
 // Saved views (charts + analysis)
 const showSaveViewDialog = ref(false);
@@ -1050,6 +1329,7 @@ const loadSavedCharts = async () => {
 };
 
 const handleSaveChart = async (name: string, config: DatasetChartConfig) => {
+    Object.assign(config, tableScope.value);
     config.visualMode = visualMode.value;
     try {
         const chart = await saveChart(datasetId, name, config);
@@ -1082,25 +1362,39 @@ const handleSaveView = async () => {
     }
 };
 
-const loadSavedView = (sv: DatasetChart) => {
+const scopeChoice = ref<DatasetChart | null>(null);
+const restoredChart = ref<DatasetChartConfig>();
+const savedParams = (sv: DatasetChart) =>
+    inferVisualMode(sv.config).startsWith('chart-') ? sv.config : sv.config.params ?? {};
+
+function executeView(sv: DatasetChart, useCurrent: boolean) {
+    scopeChoice.value = null;
     const mode = inferVisualMode(sv.config);
+    const params = { ...savedParams(sv) };
+    if (useCurrent) {
+        delete params.filters;
+        delete params.search;
+        Object.assign(params, tableScope.value);
+    }
+    const missing = missingFields(params, dataset.value?.schema ?? []);
+    activeTab.value = 'charts';
     visualMode.value = mode;
     if (mode.startsWith('chart-')) {
         preselectedChartType.value = mode.replace('chart-', '');
+        restoredChart.value = { ...sv.config };
     }
-    // Re-run with saved config
-    if (mode.startsWith('chart-')) {
-        runChartWithFilters('chart', sv.config);
-    } else {
-        const operation = sv.config.operation || mode;
-        runAnalysis(operation, sv.config.params || {});
+    if (missing.length) {
+        restoreWarning.value = 'Missing fields: ' + missing.join(', ') + '. Review the configuration before running.';
+        return;
     }
-};
+    if (mode.startsWith('chart-')) runChart('chart', params);
+    else runAnalysis(sv.config.operation || mode, params);
+}
 
-const loadAndNavigate = (sv: DatasetChart) => {
-    activeTab.value = 'charts';
-    loadSavedView(sv);
-};
+function loadSavedView(sv: DatasetChart) {
+    if (scopeLabel(savedParams(sv)) !== scopeLabel(tableScope.value)) scopeChoice.value = sv;
+    else executeView(sv, false);
+}
 
 const inferVisualMode = (config: DatasetChartConfig): string => {
     if (config.visualMode) return config.visualMode;
@@ -1143,6 +1437,7 @@ const savedViewSummary = (sv: DatasetChart): string => {
     };
     const values = mode.startsWith('chart-') ? chartFields() : simpleModes[mode]?.() ?? [];
     const parts = values.filter(Boolean);
+    parts.push(scopeLabel(savedParams(sv)));
     return parts.length ? parts.join(' · ') : new Date(sv.createdAt).toLocaleDateString();
 };
 
@@ -1157,17 +1452,20 @@ const handleDeleteSavedChart = async (chartId: number) => {
 };
 
 // Analysis (unified runner for all analysis operations)
-const { result: analysisResult, running: analysisRunning, run: runAnalysis, lastParams: lastAnalysisParams, lastOperation: lastAnalysisOp } = createExecutionRunner('Analysis failed');
+const { resume: resumeAnalysis, mode: analysisMode, result: analysisResult, running: analysisRunning, run: runAnalysis, lastParams: lastAnalysisParams, lastOperation: lastAnalysisOp } = createExecutionRunner('Analysis failed','analysis');
 
 onMounted(async () => {
     try {
         dataset.value = await getDataset(datasetId);
-        editableSchema.value = [...dataset.value.schema];
-        editableName.value = dataset.value.name;
-        editableDescription.value = dataset.value.description || '';
+        if (datasetHost.value && typeof ResizeObserver !== 'undefined') {
+            sizeObserver = new ResizeObserver(entries => { hostWidth.value=entries[0].contentRect.width; });
+            sizeObserver.observe(datasetHost.value);
+        }
+        restoreView();
+        resetSchema();
         await Promise.all([
             loadRecords(),
-            loadSavedCharts(),
+            loadSavedCharts(), resumeChart(), resumeAnalysis(),
         ]);
         installSocketHandler();
     } catch {
@@ -1175,9 +1473,28 @@ onMounted(async () => {
     } finally {
         loading.value = false;
     }
+    await nextTick();
+    const ids = recordTableRef.value?.selectedIds;
+    if (ids && resumedSelection.length) {
+        for (const row of records.value) {
+            if (resumedSelection.includes(row.id)) ids.add(row.id);
+        }
+    }
 });
 
 onBeforeUnmount(() => {
+    if (dataset.value && !loading.value) rememberQuery();
+    sizeObserver?.disconnect();
     stopDatasetPublications?.();
 });
 </script>
+<style scoped>
+.dataset-view { container-type:inline-size }
+@container (max-width: 760px) {
+    .selection-strip {width:100%; min-height:20px; justify-content:end;}
+}
+.paired-results {grid-template-columns:minmax(0,var(--result-share)) 6px minmax(0,1fr)}
+.paired-results.stacked {grid-template-columns:1fr;grid-template-rows:minmax(210px,var(--result-share)) 6px minmax(210px,1fr);overflow:auto}
+.dataset-comparison {display:grid;grid-template-columns:minmax(0,var(--table-share)) 6px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.dataset-comparison.stacked {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(195px,var(--table-share)) 6px minmax(320px,1fr)}
+</style>

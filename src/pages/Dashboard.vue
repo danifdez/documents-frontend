@@ -1,9 +1,11 @@
 <template>
-  <div class="h-full overflow-y-auto">
-    <div class="px-6 py-4">
+  <div class="h-full overflow-y-auto bg-surface-elevated">
+    <div class="mx-auto max-w-[1740px] px-8 py-8">
       <div>
-        <PageHeader title="Projects" subtitle="Your workspace for documents, sources and research">
-          <template #actions>
+        <PageHeader title="Home">
+          <template v-if="!firstUse" #actions>
+            <button v-if="pendingResources.length" class="text-sm text-accent-dark" @click="showPending=!showPending">{{ pendingResources.length }} unassigned {{ pendingResources.length === 1 ? 'resource' : 'resources' }}</button>
+            <IconButton icon="sidebar" label="Toggle summary" @click="folded=!folded" />
             <FilterBadge v-if="filterActive" :term="searchTerm" @clear="clearFilter" />
             <Button variant="secondary" @click="showImportModal = true">
               <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24"
@@ -26,7 +28,7 @@
       </div>
 
       <!-- Pending resources -->
-      <div v-if="pendingResources.length > 0" class="mb-8">
+      <div v-if="showPending && pendingResources.length > 0" class="mb-8">
         <div class="flex items-center justify-between mb-3">
           <h2 class="text-sm font-semibold text-amber-600 uppercase tracking-wider flex items-center gap-2">
             <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -36,17 +38,26 @@
             <span class="text-xs font-normal text-text-muted">({{ pendingResources.length }} unassigned)</span>
           </h2>
         </div>
+        <div class="flex items-center gap-3 mb-2">
+          <span>{{ selected.length }} selected</span>
+          <select v-model="target" aria-label="Destination project" class="input-field max-w-56">
+            <option value="">Select project</option>
+            <option v-for="p in projectsList" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+          <Button size="small" :disabled="assigning || !target || !selected.length" @click="assignSelected">Assign</Button>
+        </div>
         <div class="bg-surface-elevated rounded-2xl border border-amber-200 dark:border-amber-800/40 overflow-hidden">
           <div class="flex flex-col divide-y divide-border-light">
             <div v-for="resource in pendingResources" :key="resource.id"
               class="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-hover transition-colors duration-150 group">
+              <input type="checkbox" v-model="selected" :value="resource.id" :disabled="assigning" :aria-label="'Select '+resource.name" />
               <router-link :to="`/resource/${resource.id}`" class="flex items-center gap-3 min-w-0 flex-1">
                 <IconType :mimeType="resource.mimeType" class="shrink-0 scale-75 origin-center" />
                 <p class="text-sm text-text-primary truncate">{{ resource.title || resource.name }}</p>
               </router-link>
 
               <!-- Assign to project -->
-              <select :aria-label="`Assign project to ${resource.title || resource.name}`" @click.stop
+              <select :disabled="assigning" :aria-label="`Assign project to ${resource.title || resource.name}`" @click.stop
                 @change="handleAssignResource(resource.id, $event.target.value); $event.target.value = ''"
                 class="text-xs bg-surface border border-border rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-accent cursor-pointer shrink-0 max-w-[10rem]">
                 <option value="">Assign to project...</option>
@@ -56,7 +67,7 @@
               </select>
 
               <!-- Delete -->
-              <button @click.stop="confirmDeleteResource(resource)"
+              <button :disabled="assigning" @click.stop="confirmDeleteResource(resource)"
                 class="p-1.5 rounded-lg text-text-muted hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors opacity-0 group-hover:opacity-100 shrink-0 cursor-pointer"
                 title="Delete resource">
                 <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -75,19 +86,42 @@
         @confirm="handleDeleteResource" @cancel="showDeleteResourceDialog = false" />
 
       <!-- Main layout: Projects left | Notes & Events right -->
-      <div class="grid grid-cols-1 lg:grid-cols-[1fr_20rem] gap-6">
+      <section v-if="firstUse" class="flex min-h-[65vh] flex-col items-center justify-center gap-4 text-center">
+        <svg viewBox="0 0 160 110" width="146" aria-hidden="true" fill="var(--color-surface-elevated)" stroke="currentColor"
+          class="text-accent" stroke-width="2.5" stroke-linejoin="round">
+          <path fill="var(--color-accent-subtle)" d="M22 86 13 32h47l9 9h70l-7 54Z"/>
+          <g transform="rotate(-8 63 48)">
+            <rect x="38" y="12" width="57" height="70" rx="6"/>
+            <path d="M48 26h20m-20 9h37m-37 9h28"/>
+          </g>
+          <g transform="rotate(10 107 48)">
+            <rect x="85" y="27" width="48" height="45" rx="5"/>
+            <circle cx="119" cy="40" r="4" fill="#fcb845" stroke="none"/>
+            <path d="M86 63 100 44l9 11 8-5 14 14" stroke="#159765"/>
+          </g>
+          <path fill="var(--color-accent-subtle)" d="M22 91 15 55h46l8 7h73l-9 33H26Z"/>
+        </svg>
+        <h2 class="font-semibold text-2xl">Create your first project</h2>
+        <p class="text-text-secondary">A project brings your documents, resources and threads together.</p>
+        <div class="flex gap-2">
+          <Button @click="openProjectModal">New Project</Button>
+          <Button variant="secondary" @click="showImportModal = true">Import resources</Button>
+        </div>
+        <small class="text-text-muted">You can assign imported files to a project later.</small>
+      </section>
+      <div v-else class="overview-grid" :class="{folded}">
 
         <!-- Left: Project grid -->
         <div class="min-w-0">
+          <ResumeSession />
           <ProjectList ref="projectsComponent" :search-term="searchTerm" />
         </div>
 
         <!-- Right: Notes & Events sidebar -->
-        <div class="flex flex-col gap-6">
-          <RecentNotesPanel :notes="allNotes" :isLoading="isNotesLoading"
-            @create="openNotesPanel" @open="openNoteInPanel" />
-          <UpcomingEventsPanel :events="allEvents" :isLoading="isEventsLoading" @create="showNewEventModal = true" />
-        </div>
+        <ProjectSummary v-if="!folded">
+          <template #Notes><RecentNotesPanel :notes="allNotes" :isLoading="isNotesLoading" @create="openNotesPanel" @open="openNoteInPanel" /></template>
+          <template #Agenda><UpcomingEventsPanel :events="allEvents" :isLoading="isEventsLoading" @create="showNewEventModal = true" /></template>
+        </ProjectSummary>
 
       </div>
 
@@ -103,6 +137,9 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
+import ResumeSession from '../components/projects/ResumeSession.vue';
+import ProjectSummary from '../components/projects/ProjectSummary.vue';
+import IconButton from '../components/ui/IconButton.vue';
 import ProjectList from '../components/projects/ProjectList.vue';
 import RecentNotesPanel from '../components/notes/RecentNotesPanel.vue';
 import UpcomingEventsPanel from '../components/calendar/UpcomingEventsPanel.vue';
@@ -124,6 +161,14 @@ import { useCalendarEvents } from '../services/calendar/useCalendarEvents';
 import { useProjectList } from '../services/projects/useProjectList';
 import EventModal from '../components/calendar/EventModal.vue';
 
+const showPending=ref(false), folded=ref(window.innerWidth<1280);
+const selected=ref([]), target=ref(''), assigning=ref(false);
+async function assignSelected(){
+  const destination=target.value;
+  assigning.value=true;
+  try { for(const id of [...selected.value]) await handleAssignResource(id,destination); }
+  finally { assigning.value=false; }
+}
 const projectsComponent = ref(null);
 const showProjectModal = ref(false);
 const showImportModal = ref(false);
@@ -149,9 +194,10 @@ watch(notesRevision, () => { loadNotes().catch(() => {}); });
 const { events: allEvents, isLoading: isEventsLoading, loadEventsByRange, createEvent } = useCalendarEvents();
 const { projects: projectsList, loadProjects: loadProjectsList } = useProjectList();
 
+const firstUse = ref(false);
 const showNewEventModal = ref(false);
 
-const { showSearch, showNotesPanel, noteToOpen } = useGlobalKeyboard();
+const { showAgenda, showSearch, showNotesPanel, noteToOpen } = useGlobalKeyboard();
 
 const openNotesPanel = () => {
   showNotesPanel.value = true;
@@ -167,6 +213,8 @@ const openProjectModal = () => {
 };
 
 const onNewProject = () => {
+  firstUse.value = false;
+  loadProjectsList();
   if (projectsComponent.value?.loadProjects) {
     projectsComponent.value.loadProjects();
   }
@@ -179,9 +227,9 @@ const searchProjects = (term) => {
   }
 };
 
-const handleEventCreated = async (data) => {
+watch(showAgenda,open=>{if(!open)void reloadAgenda();});
+async function reloadAgenda(){
   try {
-    await createEvent(data);
     const now = new Date();
     const end = new Date();
     end.setDate(end.getDate() + 30);
@@ -191,10 +239,16 @@ const handleEventCreated = async (data) => {
   }
 };
 
+async function handleEventCreated(data) {
+  try {await createEvent(data); await reloadAgenda();}
+  catch {notification.error('Could not create event');}
+}
+
 const handleAssignResource = async (resourceId, projectId) => {
   if (!projectId) return;
   try {
     await assignResourceToProject(resourceId, projectId);
+    selected.value = selected.value.filter(id => id !== resourceId);
     pendingResources.value = pendingResources.value.filter(r => r.id !== resourceId);
     notification.success('Resource assigned to project');
   } catch (e) {
@@ -214,6 +268,7 @@ const handleDeleteResource = async () => {
   const id = resourceToDelete.value.id;
   try {
     await deleteResource(id);
+    selected.value = selected.value.filter(item => item !== id);
     pendingResources.value = pendingResources.value.filter(r => r.id !== id);
     notification.success('Resource deleted');
   } catch (e) {
@@ -224,6 +279,8 @@ const handleDeleteResource = async () => {
 };
 
 const handleResourcesImported = async () => {
+  firstUse.value = false;
+  showPending.value=true;
   try {
     pendingResources.value = await loadPendingResources();
   } catch (e) {
@@ -242,6 +299,12 @@ onMounted(async () => {
   // Load project list for modals
   try {
     await loadProjectsList();
+    if (!projectsList.value.length && !pendingResources.value.length) {
+      // Keep archived projects reachable via the normal status filter.
+      const all = useProjectList();
+      await all.loadProjects(true);
+      firstUse.value = !all.error.value && !all.projects.value.length;
+    }
   } catch (e) {
     // silently fail
   }
@@ -253,14 +316,6 @@ onMounted(async () => {
     // silently fail
   }
 
-  // Load upcoming events (next 30 days)
-  try {
-    const now = new Date();
-    const end = new Date();
-    end.setDate(end.getDate() + 30);
-    await loadEventsByRange(now.toISOString(), end.toISOString());
-  } catch (e) {
-    // silently fail
-  }
+  await reloadAgenda();
 });
 </script>

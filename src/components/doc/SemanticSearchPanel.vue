@@ -16,7 +16,7 @@
     </div>
 
     <!-- Loading -->
-    <div v-if="isLoading" class="flex items-center justify-center py-8">
+    <div v-if="isLoading && !results.length" class="flex items-center justify-center py-8">
       <div class="flex items-center gap-2 text-text-muted text-xs">
         <div class="animate-spin rounded-full h-4 w-4 border-2 border-accent border-t-transparent"></div>
         Searching...
@@ -76,6 +76,7 @@
             </span>
           </button>
           <!-- Insert button -->
+          <button v-if="pane && contentPath.test(getResultLink(result))" class="relative text-accent text-xs px-1" :aria-label="'Open beside: '+result.name" @click.stop="pane.beside(getResultLink(result))">↗</button>
           <button v-if="result.collection === 'docs'" @click.stop="$emit('insert-link', result)"
             class="relative z-10 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 p-1 rounded text-text-muted hover:text-accent hover:bg-accent-subtle transition-all cursor-pointer flex-shrink-0"
             title="Insert link to this document">
@@ -104,7 +105,14 @@ defineEmits<{
 }>();
 
 const router = useRouter();
-const { results, isLoading, lookup } = useLookup();
+import { onUnmounted } from 'vue';
+import { getResultLink } from '../../services/search/resultLink';
+import { eventToOpen, useGlobalKeyboard } from '../../composables/useGlobalKeyboard';
+import { usePane, contentPath } from '../../composables/useWorkbench';
+const pane = usePane();
+const {noteToOpen, showNotesPanel, showAgenda} = useGlobalKeyboard();
+const { results, isLoading, lookup, cancel } = useLookup();
+onUnmounted(cancel);
 const query = ref('');
 const hasSearched = ref(false);
 
@@ -116,18 +124,15 @@ const search = async () => {
 };
 
 const openResult = (result: LookupResult) => {
-  const routes: Record<string, string> = {
-    docs: '/document/',
-    resources: '/resource/',
-    canvases: '/canvas/',
-    notes: '/notes',
-    datasets: '/dataset/',
-    knowledge: '/knowledge/',
-    entities: '/entity/',
-  };
-  const base = routes[result.collection];
-  if (base) {
-    router.push(base + result.id);
+  if(result.collection==='notes'){
+    noteToOpen.value=Number(result.id);
+    showNotesPanel.value=true;
+  } else if(result.collection==='events'){
+    eventToOpen.value=Number(result.id);
+    showAgenda.value=true;
+  } else {
+    const link=getResultLink(result);
+    if(link!=='#') void router.push(link);
   }
 };
 

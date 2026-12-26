@@ -114,6 +114,22 @@ describe('assistant working folder', () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Create text file' })).toBeNull());
   });
 
+  it('protects an external edit and lets the user keep a draft when cancelling close', async () => {
+    await openFolder();
+    await fireEvent.click(screen.getByTitle(`Edit ${notes.filename}`));
+    const content = await screen.findByLabelText('Content') as HTMLTextAreaElement;
+    await fireEvent.update(content, 'My version');
+    api.get.mockResolvedValueOnce({data:{content:'New version on disk'}});
+    await fireEvent.click(button('Save'));
+    await screen.findByText(/File changed outside/);
+    expect(api.post).not.toHaveBeenCalled();
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+    await fireEvent.click(button('Cancel'));
+    expect((screen.getByLabelText('Content') as HTMLTextAreaElement).value).toBe('My version');
+    await fireEvent.click(button('Cancel'));
+    expect(screen.queryByLabelText('Content')).toBeNull();
+  });
+
   it('loads an editable file, keeps its filename read-only, and submits the changed content', async () => {
     await openFolder();
     await fireEvent.click(screen.getByTitle(`Edit ${notes.filename}`));

@@ -1,26 +1,27 @@
 <template>
-    <div class="h-full overflow-y-auto">
-        <div class="px-6 py-6">
-            <PageHeader title="Settings" subtitle="Configure your editor and application preferences"
-                :divider="false" />
-
-            <SegmentedControl v-model="activeTab" :options="tabs" class="mb-6" />
-
+    <div class="h-full overflow-y-auto bg-surface-elevated">
+        <div class="settings-frame">
+            <aside class="settings-nav">
+                <h1 class="page-title mb-5">Settings</h1>
+                <SegmentedControl v-model="activeTab" :options="tabs" vertical />
+            </aside>
+            <div class="settings-body">
             <!-- General Tab -->
             <div v-show="activeTab === 'general'">
                 <!-- Appearance -->
                 <h2 class="text-sm font-semibold text-text-primary mb-4">Appearance</h2>
-                <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+                <div class="settings-rows appearance">
 
                     <!-- Theme -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Theme</h2>
                         <div>
-                            <div class="block text-xs font-medium text-text-secondary mb-2">Appearance</div>
+                            <div class="sr-only">Appearance</div>
                             <div class="flex gap-2">
                                 <button v-for="opt in themeOptions" :key="opt.value"
                                     @click="theme = opt.value; saveSettings()"
-                                    class="flex-1 flex flex-col items-center gap-1.5 px-3 py-3 rounded-lg border transition-all duration-200 cursor-pointer"
+                                    :aria-pressed="theme === opt.value"
+                                    class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border transition-all duration-200 cursor-pointer"
                                     :class="theme === opt.value
                                         ? 'border-accent bg-accent-subtle text-accent-dark'
                                         : 'border-border bg-surface text-text-secondary hover:bg-surface-hover'">
@@ -35,7 +36,7 @@
                     </section>
 
                     <!-- Language -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Language</h2>
                         <div>
                             <label :for="`${formId}-language`" class="block text-xs font-medium text-text-secondary mb-1">Display Language</label>
@@ -48,13 +49,13 @@
                     </section>
 
                     <!-- Voice (only when local engine is bundled) -->
-                    <section v-if="voiceLocalAvailable" class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section v-if="voiceLocalAvailable" class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Voice</h2>
                         <VoiceSettings />
                     </section>
 
                     <!-- Editor Appearance -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="editor-options">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Editor
                             Appearance</h2>
                         <div class="space-y-4">
@@ -81,21 +82,30 @@
                                     class="w-full h-1.5 bg-border rounded-full appearance-none accent-accent" />
                             </div>
                         </div>
+                        <div class="rounded-lg p-4 mt-6 bg-surface border border-border">
+                            <div class="text-xs text-text-secondary mb-2">Preview</div>
+                            <div :style="{fontFamily, fontSize: fontSize + 'px', lineHeight: paragraphSpacing}">
+                                <strong>Field notes</strong>
+                                <p>The tree canopy keeps this part of the street cooler in the afternoon.</p>
+                            </div>
+                        </div>
                     </section>
 
                 </div>
 
+            </div>
+            <div v-show="activeTab === 'application'">
                 <!-- Application -->
-                <h2 class="text-sm font-semibold text-text-primary mt-8 mb-4">Application</h2>
+                <h2 class="text-sm font-semibold text-text-primary mb-4">Desktop</h2>
                 <p class="text-sm text-text-muted mb-4">
                     Control how the app behaves when you close the window, how it starts with your session, and the
                     global shortcut to bring it back from the tray.
                 </p>
 
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="settings-rows desktop-options">
 
                     <!-- Close behavior -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Close behavior
                         </h2>
                         <div v-if="!trayAvailable"
@@ -126,7 +136,7 @@
                     </section>
 
                     <!-- Launch at login -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Startup</h2>
                         <label class="flex items-start gap-2 cursor-pointer">
                             <input type="checkbox" v-model="launchAtLogin" :disabled="platform === 'linux'"
@@ -142,7 +152,7 @@
                     </section>
 
                     <!-- Global shortcut -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Global
                             shortcut</h2>
                         <div class="text-xs text-text-muted mb-2">Show or hide the window from anywhere.</div>
@@ -165,7 +175,7 @@
                     </section>
 
                     <!-- Quick assistant shortcut -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Quick
                             assistant</h2>
                         <div class="text-xs text-text-muted mb-2">Open the floating assistant from anywhere.</div>
@@ -187,7 +197,7 @@
 
                     <!-- macOS dock -->
                     <section v-if="platform === 'darwin'"
-                        class="bg-surface-elevated rounded-2xl border border-border p-5">
+                        class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">macOS dock
                         </h2>
                         <label class="flex items-start gap-2 cursor-pointer">
@@ -202,7 +212,7 @@
                     </section>
 
                     <!-- Voice preload -->
-                    <section v-if="voiceLocalAvailable" class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section v-if="voiceLocalAvailable" class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Voice startup
                         </h2>
                         <label class="flex items-start gap-2 cursor-pointer">
@@ -218,8 +228,10 @@
 
                 </div>
 
+            </div>
+            <div v-show="activeTab === 'features'">
                 <!-- Features -->
-                <h2 class="text-sm font-semibold text-text-primary mt-8 mb-4">Features</h2>
+                <h2 class="text-sm font-semibold text-text-primary mb-4">Features</h2>
                 <p class="text-sm text-text-muted mb-4">Enable or disable application features. Server-disabled
                     features cannot be enabled here.</p>
                 <p v-if="featureStore.standaloneMode" class="text-xs text-text-muted mb-4">Some changes restart the local
@@ -230,9 +242,9 @@
                     {{ featuresError }}
                 </div>
 
-                <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div class="settings-rows feature-options">
                     <div v-for="flag in featureStore.featureFlags" :key="flag.key"
-                        class="bg-surface-elevated rounded-2xl border border-border p-4 flex items-center justify-between">
+                        class="bg-surface-elevated rounded-lg border border-border p-4 flex items-center justify-between">
                         <div>
                             <span class="text-sm font-medium text-text-primary">{{ flag.label }}</span>
                             <p v-if="flag.key === 'browser_federation'" class="text-xs text-text-muted mt-0.5">Let the personal assistant use a paired IA Browser in a separate tab.</p>
@@ -243,7 +255,7 @@
                             <p v-else-if="featuresApplyingKey === flag.key" class="text-xs text-text-muted mt-0.5">
                                 Applying…</p>
                         </div>
-                        <button v-if="flag.backendEnabled" @click="toggleFeature(flag.key)"
+                        <button v-if="flag.backendEnabled" role="switch" :aria-checked="flag.enabled" :aria-label="flag.label" @click="toggleFeature(flag.key)"
                             :disabled="featuresApplying || (flag.key === 'browser_federation' && authStore.authRequired && !authStore.isAdmin)"
                             class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             :class="flag.enabled ? 'bg-accent' : 'bg-border'">
@@ -261,7 +273,8 @@
 
             <!-- Workspaces Tab -->
             <div v-show="activeTab === 'workspaces'">
-                <p class="text-sm text-text-muted mb-4">Manage server connections</p>
+                <template v-if="!showWorkspaceModal && !editingWorkspace">
+                <h2 class="text-xl font-semibold mb-4">Workspaces</h2>
 
                 <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
                     <div v-for="ws in workspaceStore.workspaces" :key="ws.id"
@@ -289,13 +302,13 @@
                             <button v-else @click="workspaceStore.setDefaultWorkspace(null)"
                                 class="text-xs text-text-muted hover:underline cursor-pointer">Unset default</button>
                             <button v-if="workspaceStore.workspaces.length > 1 && ws.type !== 'local'"
-                                @click="deleteWorkspace(ws.id)"
+                                @click="workspaceToRemove=ws"
                                 class="text-xs text-red-500 hover:underline cursor-pointer">Remove</button>
                         </div>
                     </div>
 
                     <button @click="showWorkspaceModal = true"
-                        class="bg-surface-elevated rounded-2xl border border-dashed border-border p-4 flex items-center justify-center gap-2 text-sm text-text-muted hover:bg-surface-hover hover:border-text-muted transition-colors cursor-pointer">
+                        class="bg-surface-elevated rounded-lg border border-dashed border-border p-4 flex items-center justify-center gap-2 text-sm text-text-muted hover:bg-surface-hover hover:border-text-muted transition-colors cursor-pointer">
                         <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24"
                             stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
@@ -304,7 +317,12 @@
                     </button>
                 </div>
 
-                <WorkspaceModal v-if="showWorkspaceModal || editingWorkspace" :workspace="editingWorkspace"
+                <ConfirmModal :is-open="!!workspaceToRemove" title="Remove connection?"
+                    :message="'Disconnect '+workspaceToRemove?.name+' from this device? Files on the server will be kept.'+
+                        (workspaceToRemove?.id===workspaceStore.activeWorkspaceId?' You will switch to another workspace.':'')"
+                    confirm-text="Remove connection" confirm-variant="danger" @cancel="workspaceToRemove=null" @confirm="deleteWorkspace"/>
+                </template>
+                <WorkspaceModal v-else embedded :workspace="editingWorkspace"
                     @close="showWorkspaceModal = false; editingWorkspace = null" @save="handleWorkspaceSave" />
             </div>
 
@@ -318,7 +336,7 @@
                 </p>
 
                 <!-- Download progress / errors (shared by install and update) -->
-                <div v-if="standaloneDownloading" class="bg-surface-elevated rounded-2xl border border-border p-4 mb-6">
+                <div v-if="standaloneDownloading" class="bg-surface-elevated rounded-lg border border-border p-4 mb-6">
                     <div class="flex items-center justify-between mb-2">
                         <span class="text-sm text-text-secondary">Installing {{ friendlyComponent(downloadProgress.component) }}…</span>
                         <span class="text-xs text-text-muted">{{ downloadProgress.percent }}%</span>
@@ -336,7 +354,7 @@
                 <!-- ════ Installed → live service status (observability) ════ -->
                 <template v-if="standaloneFullyInstalled">
                     <!-- Overall status -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5 mb-6">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5 mb-6">
                         <div class="flex items-center gap-3">
                             <span class="w-2.5 h-2.5 rounded-full shrink-0" :class="overallStatus.dot"></span>
                             <div class="min-w-0">
@@ -349,7 +367,7 @@
                     <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
                         <!-- Core service cards -->
                         <section v-for="svc in serviceStatusList" :key="svc.key"
-                            class="bg-surface-elevated rounded-2xl border border-border p-5 flex flex-col">
+                            class="bg-surface-elevated rounded-lg border border-border p-5 flex flex-col">
                             <div class="flex items-start justify-between gap-3">
                                 <div class="min-w-0">
                                     <h3 class="text-sm font-semibold text-text-primary">{{ svc.label }}</h3>
@@ -368,7 +386,7 @@
                         </section>
 
                         <!-- AI assistant card -->
-                        <section class="bg-surface-elevated rounded-2xl border border-border p-5 flex flex-col">
+                        <section class="bg-surface-elevated rounded-lg border border-border p-5 flex flex-col">
                             <div class="flex items-start justify-between gap-3">
                                 <div class="min-w-0">
                                     <h3 class="text-sm font-semibold text-text-primary">AI assistant</h3>
@@ -422,7 +440,7 @@
 
                     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
                         <!-- Updates -->
-                        <section class="bg-surface-elevated rounded-2xl border border-border p-5 flex flex-col">
+                        <section class="bg-surface-elevated rounded-lg border border-border p-5 flex flex-col">
                             <h3 class="text-sm font-semibold text-text-primary">Updates</h3>
                             <p class="text-xs text-text-muted mt-1 mb-4">Install newer versions of the local services
                                 without reinstalling Documents.</p>
@@ -433,7 +451,7 @@
                         </section>
 
                         <!-- Advanced -->
-                        <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                        <section class="bg-surface-elevated rounded-lg border border-border p-5">
                             <button @click="showAdvanced = !showAdvanced"
                                 class="w-full flex items-center justify-between gap-3 cursor-pointer">
                                 <div class="text-left">
@@ -452,22 +470,23 @@
                                 <label :for="`${formId}-local-port`" class="block text-xs font-medium text-text-secondary mb-2">Local address</label>
                                 <div class="flex items-center gap-2">
                                     <span class="text-sm text-text-secondary shrink-0">127.0.0.1:</span>
-                                    <input :id="`${formId}-local-port`" v-model.number="standalonePort" type="number" min="1024" max="65535"
+                                    <input :disabled="savingStandalonePort" @input="portSaved = false" :id="`${formId}-local-port`" v-model.number="standalonePort" type="number" min="1024" max="65535"
                                         class="w-28 px-2 py-1.5 rounded-lg border border-border bg-surface text-sm text-text-primary" />
                                     <button @click="saveStandalonePort" :disabled="savingStandalonePort"
                                         class="px-3 py-1.5 rounded-lg border border-border text-sm text-text-secondary hover:bg-surface-hover disabled:opacity-50">
                                         {{ savingStandalonePort ? 'Saving…' : 'Save' }}
                                     </button>
                                 </div>
-                                <p class="text-xs text-text-muted mt-2">Changing the port restarts the local server.</p>
-                                <p v-if="standalonePortError" class="text-xs text-red-500 mt-2">{{ standalonePortError }}
+                                <p class="text-xs text-text-muted mt-2">Changing the port restarts the local server if it is running.</p>
+                                <p v-if="portSaved" role="status" class="text-xs text-accent mt-2">Saved · 127.0.0.1:{{ standalonePort }}</p>
+                                <p v-if="standalonePortError" role="alert" class="text-xs text-red-500 mt-2">{{ standalonePortError }}
                                 </p>
                             </div>
                         </section>
                     </div>
 
                     <!-- Remove local server -->
-                    <section class="mt-6 bg-surface-elevated rounded-2xl border border-border p-5 flex flex-wrap items-center justify-between gap-4">
+                    <section class="mt-6 bg-surface-elevated rounded-lg border border-border p-5 flex flex-wrap items-center justify-between gap-4">
                         <div>
                             <h3 class="text-sm font-semibold text-text-primary">Remove local server</h3>
                             <p class="text-xs text-text-muted mt-1">Stops and removes the services from this computer.
@@ -483,13 +502,13 @@
                 <!-- ════ Not installed → install offer (hardware-gated) ════ -->
                 <template v-else>
                     <!-- Checking hardware -->
-                    <div v-if="!hardwareReport" class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <div v-if="!hardwareReport" class="bg-surface-elevated rounded-lg border border-border p-5">
                         <p class="text-sm text-text-muted">Checking your hardware…</p>
                     </div>
 
                     <!-- Hardware can't run it locally -->
                     <div v-else-if="!hardwareReport.canInstall"
-                        class="bg-surface-elevated rounded-2xl border border-border p-5">
+                        class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h3 class="text-base font-semibold text-text-primary">This computer can't run Documents locally
                         </h3>
                         <p class="text-sm text-text-secondary mt-1">{{ hardwareReport.blockReason }}</p>
@@ -501,13 +520,13 @@
                     <template v-else>
                         <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
                             <section v-for="svc in installComponents" :key="svc.label"
-                                class="bg-surface-elevated rounded-2xl border border-border p-5">
+                                class="bg-surface-elevated rounded-lg border border-border p-5">
                                 <h3 class="text-sm font-semibold text-text-primary">{{ svc.label }}</h3>
                                 <p class="text-xs text-text-muted mt-1">{{ svc.description }}</p>
                             </section>
                         </div>
 
-                        <section class="bg-surface-elevated rounded-2xl border border-border p-5 mt-6">
+                        <section class="bg-surface-elevated rounded-lg border border-border p-5 mt-6">
                             <h3 class="text-sm font-semibold text-text-primary">Ready to install</h3>
                             <p class="text-xs text-text-muted mt-1">{{ hardwareSummary }}</p>
                             <p class="text-xs text-text-muted mt-1">
@@ -534,7 +553,7 @@
                 <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
 
                     <!-- Project Selection -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Project
                             Selection</h2>
                         <div class="space-y-3">
@@ -565,7 +584,7 @@
                     </section>
 
                     <!-- Export Action -->
-                    <section class="bg-surface-elevated rounded-2xl border border-border p-5">
+                    <section class="bg-surface-elevated rounded-lg border border-border p-5">
                         <h2 class="text-xs font-semibold text-text-primary uppercase tracking-wider mb-4">Download
                         </h2>
                         <div class="space-y-4">
@@ -599,7 +618,10 @@
                                 {{ exporting ? 'Exporting...' : 'Export ZIP' }}
                             </button>
 
-                            <p v-if="exportError" class="text-xs text-red-500">{{ exportError }}</p>
+                            <div v-if="exportError" role="alert" class="flex items-center gap-3 text-xs text-red-600 dark:text-red-400">
+                                {{ exportError }} <button type="button" class="btn-secondary" @click="startExport" :disabled="exporting || (exportScope === 'selected' && !selectedProjectIds.length)">Retry export</button>
+                            </div>
+                            <progress v-if="exporting" class="w-full max-w-sm" aria-label="Preparing ZIP"></progress>
                             <p v-if="exportSuccess" class="text-xs text-green-600">Export downloaded successfully.</p>
                         </div>
                     </section>
@@ -608,13 +630,14 @@
             </div>
         </div>
     </div>
+    </div>
 
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '../utils/errorDetails';
 import { useId, ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import PageHeader from '../components/ui/PageHeader.vue';
+
 import SegmentedControl from '../components/ui/SegmentedControl.vue';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
 import { useElectronApi } from '../composables/useElectronApi';
@@ -626,6 +649,8 @@ import { useProjectStore } from '../store/projectStore';
 import { useFeatureStore } from '../store/featureStore';
 import apiClient from '../services/api';
 import { useRouter } from 'vue-router';
+import { useNotification } from '../composables/useNotification';
+import ConfirmModal from '../components/ui/ConfirmModal.vue';
 import WorkspaceModal from '../components/WorkspaceModal.vue';
 import VoiceSettings from '../components/settings/VoiceSettings.vue';
 import { isLocalEngineAvailable } from '../services/voice/availability';
@@ -643,10 +668,12 @@ const featureStore = useFeatureStore();
 const router = useRouter();
 
 // ── Tabs ──
-type TabId = 'general' | 'workspaces' | 'server' | 'export';
+type TabId = 'general' | 'application' | 'features' | 'workspaces' | 'server' | 'export';
 const activeTab = ref<TabId>('general');
 const tabs: { value: TabId; label: string }[] = [
-    { value: 'general', label: 'General' },
+    { value: 'general', label: 'Appearance' },
+    { value: 'application', label: 'Desktop' },
+    { value: 'features', label: 'Features' },
     { value: 'workspaces', label: 'Workspaces' },
     { value: 'server', label: 'Server' },
     { value: 'export', label: 'Export' },
@@ -676,8 +703,20 @@ async function switchToWorkspace(id: string) {
     router.push('/');
 }
 
-async function deleteWorkspace(id: string) {
-    await workspaceStore.removeWorkspace(id);
+const notification=useNotification();
+const workspaceToRemove=ref<{name:string;id:string}|null>(null);
+async function deleteWorkspace() {
+    const target=workspaceToRemove.value;
+    workspaceToRemove.value=null;
+    if(!target)return;
+    const active=target.id===workspaceStore.activeWorkspaceId;
+    try {
+        await workspaceStore.removeWorkspace(target.id);
+        if(active){
+            await authStore.checkAuthStatus();
+            await router.push('/');
+        }
+    } catch { notification.error('Could not remove the connection. Please try again.'); }
 }
 
 // ── Feature toggles ──
@@ -787,6 +826,7 @@ const showAdvanced = ref(false);
 
 const standalonePort = ref(32100);
 const savingStandalonePort = ref(false);
+const portSaved = ref(false);
 const standalonePortError = ref('');
 
 async function loadStandalonePort() {
@@ -796,11 +836,24 @@ async function loadStandalonePort() {
 
 async function saveStandalonePort() {
     if (!isElectron || !window.electronAPI?.standaloneSetPort) return;
+    if (savingStandalonePort.value) return;
+    portSaved.value = false;
+    if (!Number.isInteger(standalonePort.value) || standalonePort.value < 1024 || standalonePort.value > 65535) {
+        standalonePortError.value = 'Enter a port between 1024 and 65535.';
+        return;
+    }
     savingStandalonePort.value = true;
     standalonePortError.value = '';
     try {
         const result = await window.electronAPI.standaloneSetPort(standalonePort.value);
-        if (!result.success) standalonePortError.value = result.error || 'Could not update the local API port.';
+        if (!result.success) {
+            standalonePortError.value = result.error || 'Could not update the local API port.';
+            return;
+        }
+        if (result.url) workspaceStore.updateLocalUrl(result.url);
+        portSaved.value = true;
+    } catch (error) {
+        standalonePortError.value = getErrorMessage(error) || 'Could not update the local API port.';
     } finally {
         savingStandalonePort.value = false;
     }
@@ -1053,3 +1106,25 @@ onUnmounted(() => {
     if (browserStatusTimer) clearInterval(browserStatusTimer);
 });
 </script>
+
+<style scoped>
+.settings-frame { display:grid; grid-template-columns:clamp(235px,20vw,340px) minmax(0,1fr); min-height:100%; }
+.settings-nav { background:var(--color-surface); border-right:1px solid var(--color-border); padding:28px 20px; }
+.settings-body { width:100%; max-width:1370px; padding:32px clamp(24px,4vw,86px); min-width:0; }
+.settings-body > div > h2 { font-size:clamp(22px,1.6vw,30px); line-height:1.35; }
+.settings-rows > :is(section,div) {
+  border:none; border-bottom:1px solid var(--color-border); border-radius:0; padding:18px 0;
+}
+.settings-rows h2 { font-size:16px; text-transform:none; letter-spacing:normal; margin-bottom:12px; }
+.appearance > section:nth-child(-n+2), .editor-options > div:first-of-type > div {
+  display:grid; grid-template-columns:1fr minmax(260px,45%); gap:16px; align-items:center;
+}
+.appearance > section:nth-child(-n+2) h2, .editor-options label { margin:0; font-size:15px; }
+.appearance > section:nth-child(2) label { display:none; }
+.editor-options > div:first-of-type > div { padding:8px 0; }
+@media (max-width:850px) {
+  .settings-frame { display:block; }
+  .settings-nav { padding:14px; }
+  .appearance > section:nth-child(-n+2), .editor-options > div:first-of-type > div { display:block; }
+}
+</style>

@@ -1,3 +1,5 @@
+import { createPinia } from 'pinia';
+import { useMissedAlarmsStore } from '@/store/missedAlarmsStore';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -51,6 +53,37 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('project calendar', () => {
+  it('switches agenda scope without leaving the document and opens missed alerts', async () => {
+    const pinia = createPinia();
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/:pathMatch(.*)*', component: Calendar },
+    ] });
+    await router.push('/document/7');
+    const occurrenceStart = today.toISOString();
+    useMissedAlarmsStore(pinia).replaceItems([{
+      eventId: 31, title: 'Review reminder', alarmLabel: null, trackCompletion: false, occurrenceStart,
+    }]);
+    api.get.mockImplementation(async (url) => {
+      if (url === '/projects') return { data: [project] };
+      if (url === '/calendar-events/31') return { data: event };
+      return { data: [{...event, startDate: '2025-01-11T00:00:00.000Z', occurrenceStart}] };
+    });
+    render(Calendar, { props: { compact: true, scopeProject: project, scopeId: project.id }, global: { plugins: [router, pinia] } });
+    await fireEvent.click(await screen.findByText('Inventory review'));
+    expect((await screen.findByText(/Selected occurrence/)).querySelector('time')?.dateTime).toBe(occurrenceStart);
+    await fireEvent.click(button('Cancel'));
+    expect(rangeCalls()[0][1].params.projectId).toBe('13');
+    await fireEvent.update(screen.getByLabelText('Agenda scope'), '');
+    await waitFor(() => expect(rangeCalls()).toHaveLength(2));
+    expect(rangeCalls()[1][1].params.projectId).toBeUndefined();
+    await fireEvent.click(screen.getByRole('button', { name: /1 missed alert/ }));
+    await fireEvent.click(screen.getByText('Review reminder'));
+    expect(await screen.findByPlaceholderText('Event title')).toBeTruthy();
+    expect((await screen.findByText(/Selected occurrence/)).querySelector('time')?.dateTime).toBe(occurrenceStart);
+    expect((screen.getByLabelText('Start') as HTMLInputElement).value).toBe('2025-01-11');
+    expect(router.currentRoute.value.path).toBe('/document/7');
+  });
+
   it('sends the project id and local timezone and shows the selected week', async () => {
     await openCalendar();
     expect(screen.getByRole('link', { name: 'Archives' }).getAttribute('href')).toBe('/project/13');

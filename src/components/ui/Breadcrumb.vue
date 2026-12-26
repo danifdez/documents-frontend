@@ -10,7 +10,7 @@
                         d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
                         clip-rule="evenodd" />
                 </svg>
-                <Link v-if="item.path && index < items.length - 1" :to="item.path"
+                <Link v-if="item.path" :to="item.path"
                     class="!p-0 !border-0 hover:text-text-primary transition-colors inline-flex items-center gap-1.5">
                     <BreadcrumbIcon v-if="item.icon" :type="item.icon" />
                     {{ item.name }}

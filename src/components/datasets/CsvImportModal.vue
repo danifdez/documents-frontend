@@ -1,15 +1,11 @@
 <template>
-    <Teleport to="body">
-        <Transition name="modal">
-            <div v-if="isOpen"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-                <div
-                    class="bg-surface-elevated rounded-xl shadow-2xl shadow-black/10 border border-border max-w-2xl w-full mx-4 overflow-hidden max-h-[85vh] flex flex-col">
-                    <div class="px-6 py-4 border-b border-border-light flex items-center justify-between shrink-0">
-                        <h3 class="text-base font-semibold text-text-primary tracking-tight">Import CSV</h3>
+    <WorkspaceDialog v-if="isOpen" label="Import CSV" :busy="uploading || importing"
+        @close="handleClose">
+        <div class="workflow-header px-6 py-4 border-b border-border-light flex items-center justify-between shrink-0">
+                        <h3 class="text-xl font-semibold text-text-primary tracking-tight">Import CSV</h3>
                         <div class="flex items-center gap-2">
                             <span v-for="(label, i) in ['Upload', 'Map', 'Result']" :key="i"
-                                class="px-2 py-0.5 rounded-full text-[10px] font-medium"
+                                class="px-2 py-0.5 rounded-full text-xs font-medium"
                                 :class="step === i + 1
                                     ? 'bg-accent text-white'
                                     : step > i + 1
@@ -20,7 +16,7 @@
                         </div>
                     </div>
 
-                    <div class="px-6 py-5 overflow-y-auto min-h-0">
+                    <div class="workflow-fields px-6 py-5 overflow-y-auto min-h-0">
                         <!-- Step 1: Upload -->
                         <div v-if="step === 1" class="space-y-4">
                             <button type="button" @drop.prevent="handleDrop" @dragover.prevent
@@ -122,7 +118,7 @@
                         </div>
                     </div>
 
-                    <div class="px-6 py-4 border-t border-border-light flex justify-end gap-2.5 shrink-0">
+                    <div class="workflow-footer px-6 py-4 border-t border-border-light flex justify-end gap-2.5 shrink-0">
                         <Button @click="handleClose" variant="secondary">
                             {{ step === 3 ? 'Close' : 'Cancel' }}
                         </Button>
@@ -134,13 +130,11 @@
                             {{ importing ? 'Importing...' : 'Import' }}
                         </Button>
                     </div>
-                </div>
-            </div>
-        </Transition>
-    </Teleport>
+    </WorkspaceDialog>
 </template>
 
 <script setup lang="ts">
+import WorkspaceDialog from '../ui/WorkspaceDialog.vue';
 import { ref, computed, watch } from 'vue';
 import type { DatasetField, CsvPreview, ImportResult } from '../../services/datasets/useDatasets';
 import Button from '../ui/Button.vue';

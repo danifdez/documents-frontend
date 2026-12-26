@@ -110,7 +110,7 @@
                         <button type="button" class="rounded border border-border px-3 py-1.5 text-xs"
                             @click="closeEditor">Cancel</button>
                         <button type="submit" class="rounded bg-accent px-3 py-1.5 text-xs text-white"
-                            :disabled="editorLoading || editorSaving">
+                            :disabled="editorLoading || editorSaving || (editorMode === 'edit' && !original)">
                             {{ editorSaving ? 'Saving…' : editorMode === 'create' ? 'Create' : 'Save' }}
                         </button>
                     </div>
@@ -174,6 +174,12 @@ const editorContent = ref('');
 const editorLoading = ref(false);
 const editorSaving = ref(false);
 const editorError = ref('');
+let revision = 0;
+let listing = 0;
+let original: { id: number; content: string } | null = null;
+const dirty = () => editorMode.value === 'create'
+    ? Boolean(editorFilename.value || editorContent.value)
+    : Boolean(original && original.content !== editorContent.value);
 
 const editableExtensions = new Set([
     'md', 'txt', 'html', 'htm', 'csv', 'tsv', 'log', 'json', 'xml', 'yaml', 'yml', 'toml', 'ini',
@@ -185,15 +191,17 @@ const hasFolder = computed(() => Boolean(props.folderScope));
 const shellAvailable = computed(() => Boolean(window.shellOps));
 
 async function refresh() {
+    const request = ++listing;
     if (!props.ownerType || props.ownerId === null || !hasFolder.value) {
         files.value = [];
         return;
     }
     loading.value = true;
     try {
-        files.value = await api.list(props.ownerType, props.ownerId);
+        const rows = await api.list(props.ownerType, props.ownerId);
+        if (request === listing) files.value = rows;
     } finally {
-        loading.value = false;
+        if (request === listing) loading.value = false;
     }
 }
 
@@ -209,6 +217,8 @@ async function reconcile() {
 }
 
 function openCreate() {
+    ++revision;
+    original = null;
     pendingDelete.value = null;
     editorMode.value = 'create';
     editorFilename.value = '';
@@ -220,6 +230,8 @@ function openCreate() {
 async function openEdit(file: IndexedFile) {
     if (!props.ownerType || props.ownerId === null) return;
     pendingDelete.value = null;
+    const request = ++revision;
+    original = null;
     editorMode.value = 'edit';
     editorFilename.value = file.filename;
     editorContent.value = '';
@@ -227,26 +239,32 @@ async function openEdit(file: IndexedFile) {
     editorLoading.value = true;
     try {
         const result = await api.read(props.ownerType, props.ownerId, file.id);
+        if (revision !== request) return;
         if (result.derivedFromExtraction) {
             editorError.value = 'This file can only be edited in its native application.';
             return;
         }
+        original = { id: file.id, content: result.content };
         editorContent.value = result.content;
     } catch (error: unknown) {
-        editorError.value = apiError(error, 'Could not read the file');
+        if (revision === request) editorError.value = apiError(error, 'Could not read the file');
     } finally {
-        editorLoading.value = false;
+        if (revision === request) editorLoading.value = false;
     }
 }
 
 function closeEditor() {
-    if (editorSaving.value) return;
+    if (editorSaving.value || (dirty() && !confirm('Discard unsaved file changes?'))) return;
+    ++revision;
+    original = null;
     editorMode.value = null;
     editorError.value = '';
 }
 
 async function saveEditor() {
     if (!props.ownerType || props.ownerId === null || !editorMode.value) return;
+    if (editorLoading.value || editorSaving.value || (editorMode.value === 'edit' && !original)) return;
+    const request = revision;
     const filename = editorFilename.value.trim();
     if (!filename) {
         editorError.value = 'Enter a filename.';
@@ -259,6 +277,14 @@ async function saveEditor() {
     editorSaving.value = true;
     editorError.value = '';
     try {
+        if (editorMode.value === 'edit' && original) {
+            const latest = await api.read(props.ownerType, props.ownerId, original.id);
+            if (request !== revision) return;
+            if (latest.derivedFromExtraction || latest.content !== original.content) {
+                editorError.value = 'File changed outside the editor. Copy your draft before reopening the file.';
+                return;
+            }
+        }
         await api.write(
             props.ownerType,
             props.ownerId,
@@ -266,15 +292,18 @@ async function saveEditor() {
             editorContent.value,
             editorMode.value === 'edit',
         );
-        await refresh();
+        if (revision !== request) return;
+        original = null;
         editorMode.value = null;
+        await refresh();
     } catch (error: unknown) {
+        if (revision !== request) return;
         editorError.value = apiError(
             error,
             editorMode.value === 'create' ? 'Could not create the file' : 'Could not save the file',
         );
     } finally {
-        editorSaving.value = false;
+        if (revision === request) editorSaving.value = false;
     }
 }
 
@@ -342,6 +371,7 @@ function formatSize(bytes: number): string {
 
 function formatRelative(value: string): string {
     const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60_000);
+    if (!Number.isFinite(minutes)) return 'Date unavailable';
     if (minutes < 1) return 'just now';
     if (minutes < 60) return `${minutes} min ago`;
     const hours = Math.floor(minutes / 60);
@@ -361,11 +391,15 @@ function iconFor(filename: string): string {
 watch(
     () => [props.show, props.ownerType, props.ownerId, props.folderScope] as const,
     ([show]) => {
+        ++revision;
+        ++listing;
+        original = null;
+        editorMode.value = pendingDelete.value = null;
+        editorFilename.value = editorContent.value = '';
+        editorLoading.value = editorSaving.value = loading.value = false;
+        uploads.value = [];
+        files.value = [];
         if (show) void refresh();
-        else {
-            uploads.value = [];
-            editorMode.value = null;
-        }
     },
     { immediate: true },
 );

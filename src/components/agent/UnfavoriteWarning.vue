@@ -1,5 +1,5 @@
 <template>
-    <ConfirmModal :is-open="isOpen" title="Unfavorite this agent?"
+    <ConfirmModal contextual :is-open="isOpen" title="Unfavorite this agent?"
         message="This agent will be deleted in 1 day if you don't favorite it again or send it a message."
         confirm-text="OK, unfavorite" cancel-text="Cancel" confirm-variant="warning"
         @confirm="handleConfirm" @cancel="handleCancel" />

@@ -234,6 +234,20 @@ describe('entity directory', () => {
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/knowledge-base/27'));
   });
 
+  it('inspects an existing name without dropping the new entity draft', async () => {
+    await openRelationships();
+    await fireEvent.click(screen.getByTitle('New Entity'));
+    await fireEvent.update(screen.getByPlaceholderText('Entity name'), 'Ada');
+    await fireEvent.update(select(/^Type/), '2');
+    const description = screen.getByPlaceholderText('Optional description') as HTMLInputElement;
+    await fireEvent.update(description, 'A different institution');
+    const match = screen.getByText(/^Existing entity · Ada/);
+    await fireEvent.click(match);
+    expect(match.parentElement?.textContent).toContain(ada.description);
+    expect(description.value).toBe('A different institution');
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it('adds a typed entity and includes the trimmed description', async () => {
     await openRelationships();
     api.post.mockResolvedValue({ data: entity(52, 'Library', organization, { description: 'Public collections' }) });
@@ -250,14 +264,28 @@ describe('entity directory', () => {
     });
   });
 
+  it('keeps checked endpoints without inferring an edge through an unchecked middle node', async () => {
+    await openRelationships();
+    await fireEvent.click(button('Table'));
+    for (const name of ['Ada', 'Archive', 'Madrid']) await fireEvent.click(entityCheck(name));
+    expect(relationTable().getAllByRole('row')).toHaveLength(3);
+    await fireEvent.click(entityCheck('Archive'));
+    for (const name of ['Ada', 'Madrid']) expect((entityCheck(name) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('0 relationships, 2 entities')).toBeTruthy();
+  });
+
   it('edits an entity and normalizes aliases and translations', async () => {
     await openRelationships();
     api.patch.mockResolvedValue({ data: ada });
     await fireEvent.click(within(entityRow('Ada')).getByTitle('Edit'));
     await fireEvent.update(screen.getByPlaceholderText('Entity name'), ' Ada Lovelace ');
     await fireEvent.click(button('+ Add translation'));
-    await fireEvent.update(screen.getAllByLabelText('Translation language')[1], ' fr ');
+    await fireEvent.update(screen.getAllByLabelText('Translation language')[1], ' ES ');
     await fireEvent.update(screen.getAllByLabelText('Translated name')[1], ' Comtesse ');
+    await fireEvent.click(button('Save'));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect((screen.getByPlaceholderText('Entity name') as HTMLInputElement).value.trim()).toBe('Ada Lovelace');
+    await fireEvent.update(screen.getAllByLabelText('Translation language')[1], ' fr ');
     await fireEvent.click(button('+ Add alias'));
     await fireEvent.update(screen.getAllByLabelText('Alias name')[1], ' Countess ');
     await fireEvent.click(button('Save'));

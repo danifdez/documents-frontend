@@ -1,5 +1,5 @@
 <template>
-  <SectionPanel title="Upcoming Events" color="accent"
+  <SectionPanel title="Agenda" color="accent"
     :loading="isLoading" :empty="displayEvents.length === 0"
     empty-text="No upcoming events">
     <template #icon>

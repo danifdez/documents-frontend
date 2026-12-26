@@ -11,7 +11,7 @@ export function useCommentCreate() {
         entityId: string,
         content: string,
         entityType: 'doc' | 'resource' = 'doc',
-        anchor: AnnotationAnchor = {},
+        anchor: AnnotationAnchor & {sourcePage?:number;sourceTime?:number} = {},
     ) => {
         isLoading.value = true;
         error.value = null;
@@ -22,6 +22,8 @@ export function useCommentCreate() {
             if (anchor.prefix !== undefined) payload.prefix = anchor.prefix;
             if (anchor.suffix !== undefined) payload.suffix = anchor.suffix;
             if (anchor.position !== undefined) payload.position = anchor.position;
+            if (anchor.sourcePage!==undefined) payload.sourcePage=anchor.sourcePage;
+            if (anchor.sourceTime!==undefined) payload.sourceTime=anchor.sourceTime;
             payload[entityType] = Number(entityId);
 
             const response = await apiClient.post('/comments', payload);

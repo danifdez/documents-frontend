@@ -94,6 +94,7 @@ export const IpcChannels = {
     addPendingChange: 'offline:add-pending-change',
     getPendingChanges: 'offline:get-pending-changes',
     countPendingChanges: 'offline:count-pending-changes',
+    acknowledgeChanges: 'offline:acknowledge-changes',
     clearPendingChanges: 'offline:clear-pending-changes',
     getManifest: 'offline:get-manifest',
     updateManifest: 'offline:update-manifest',

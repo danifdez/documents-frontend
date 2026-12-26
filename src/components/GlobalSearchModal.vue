@@ -20,22 +20,24 @@
                                 <div v-if="loading"
                                     class="animate-spin rounded-full h-4 w-4 border-2 border-accent border-t-transparent">
                                 </div>
-                                <span v-if="term && !loading && results.length > 0"
+                                <span v-if="term && !loading && visibleCount > 0"
                                     class="text-xs text-text-muted shrink-0">
-                                    {{ results.length }} result{{ results.length !== 1 ? 's' : '' }}
+                                    {{ visibleCount }} result{{ visibleCount !== 1 ? 's' : '' }}
                                 </span>
                             </div>
 
                             <!-- Results -->
-                            <div v-if="term" class="border-t border-border-light overflow-y-auto flex-1 min-h-0">
-                                <div v-if="!loading && results.length === 0" class="px-6 py-16 text-center">
+                            <div v-if="term" ref="resultsPanel" class="border-t border-border-light overflow-y-auto flex-1 min-h-0">
+                                <p v-if="inaccessible" class="p-3 text-sm text-red-600" role="alert">This result is no longer available or access was denied.</p>
+                                <div v-if="!loading && visibleCount === 0" class="px-6 py-16 text-center">
                                     <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
                                         class="h-10 w-10 mx-auto text-text-muted/40 mb-3" fill="none"
                                         viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.25">
                                         <path stroke-linecap="round" stroke-linejoin="round"
                                             d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                                     </svg>
-                                    <p class="text-sm text-text-muted">No results found for "<strong>{{ term
+                                    <p v-if="lookupFailed" role="alert" class="text-sm">Search unavailable for "<strong>{{ term }}</strong>". <button class="text-accent" @click="performSearch">Retry</button></p>
+                                    <p v-else class="text-sm text-text-muted">No results found for "<strong>{{ term
                                             }}</strong>"</p>
                                 </div>
 
@@ -47,10 +49,11 @@
                                             {{ collectionLabel(group.collection) }}
                                             <span class="text-text-muted/60 ml-1">{{ group.items.length }}</span>
                                         </div>
-                                        <router-link v-for="(result, i) in group.items" :key="`${result.collection}-${result.id}-${i}`"
-                                            :to="getResultLink(result)"
+                                        <router-link custom v-slot="{href,navigate}" v-for="(result, i) in group.items" :key="`${result.collection}-${result.id}-${i}`"
+                                            :to="getResultLink(result)">
+                                            <a :href="href" @click="openResult($event,result,navigate)"
                                             class="flex items-start gap-3 px-6 py-3 hover:bg-surface-hover transition-colors group"
-                                            @click="close">
+                                            >
                                             <!-- Icon -->
                                             <div
                                                 class="shrink-0 mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center"
@@ -67,6 +70,7 @@
                                                         class="font-medium text-sm text-text-primary truncate"
                                                         v-html="result.highlightedTitle"></span>
                                                 </div>
+                                                <span v-if="!scoped && result.projectId" class="block text-xs text-text-muted">Project {{ result.projectId }}</span>
                                                 <p v-if="result.highlightedContent"
                                                     class="mt-0.5 text-xs text-text-secondary line-clamp-2 leading-relaxed"
                                                     v-html="result.highlightedContent"></p>
@@ -79,7 +83,7 @@
                                                 <path stroke-linecap="round" stroke-linejoin="round"
                                                     d="M9 5l7 7-7 7" />
                                             </svg>
-                                        </router-link>
+                                        </a></router-link>
                                     </div>
                                 </div>
                             </div>
@@ -87,23 +91,11 @@
                             <!-- Footer -->
                             <div
                                 class="border-t border-border-light px-6 py-2.5 flex items-center justify-between gap-3 shrink-0">
-                                <span v-if="projectStore.currentProject"
-                                    class="inline-flex items-center gap-1.5 text-xs text-accent">
-                                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none"
-                                        viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
-                                    </svg>
-                                    {{ projectStore.currentProject.name }}
-                                </span>
-                                <span v-else class="inline-flex items-center gap-1.5 text-xs text-text-muted">
-                                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none"
-                                        viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                    </svg>
-                                    Global search
-                                </span>
+                                <div v-if="projectStore.currentProject" role="group" aria-label="Search scope" class="flex text-xs items-center gap-2 min-w-0">
+                                    <button class="truncate px-2 py-1 rounded" :class="!workspace && 'bg-accent-subtle text-accent'" :aria-pressed="!workspace" @click="workspace=false">{{ projectStore.currentProject.name }}</button>
+                                    <button class="px-2 py-1 rounded" :class="workspace && 'bg-accent-subtle text-accent'" :aria-pressed="workspace" @click="workspace=true">Workspace</button>
+                                </div>
+                                <span v-else class="text-xs text-text-muted">Global search</span>
                                 <span class="text-xs text-text-muted">
                                     <kbd
                                         class="px-1.5 py-0.5 bg-surface rounded text-[11px] font-medium border border-border">Esc</kbd>
@@ -119,7 +111,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue';
+import api from '../services/api';
+import { useAuthStore } from '../store/authStore';
+import { useRouter } from 'vue-router';
+import { eventToOpen, useGlobalKeyboard } from '../composables/useGlobalKeyboard';
+import { ref, watch, computed, onBeforeUnmount, nextTick } from 'vue';
 import { useSearch, type SearchResult } from '../services/search/useSearch';
 import { useProjectStore } from '../store/projectStore';
 import { useFeatureStore } from '../store/featureStore';
@@ -136,6 +132,12 @@ const props = defineProps({
 
 const emit = defineEmits(['close']);
 const projectStore = useProjectStore();
+const auth = useAuthStore();
+const router = useRouter();
+const workspace = ref(false);
+const scoped = computed(() => workspace.value ? null : projectStore.currentProject);
+const lookupFailed = ref(false);
+const inaccessible = ref(false);
 
 const term = ref('');
 const results = ref<SearchResult[]>([]);
@@ -143,8 +145,8 @@ const loading = ref(false);
 const inputRef = ref<HTMLInputElement | null>(null);
 
 const searchPlaceholder = computed(() => {
-    if (projectStore.currentProject) {
-        return `Search in ${projectStore.currentProject.name}...`;
+    if (scoped.value) {
+        return `Search in ${scoped.value.name}...`;
     }
     const targets = ['notes', 'events'];
     if (featureStore.isEnabled('knowledge_base')) targets.push('knowledge base');
@@ -155,6 +157,7 @@ const searchPlaceholder = computed(() => {
 
 // Search result collections that are gated behind a feature flag.
 const collectionFeature: Record<string, string> = {
+    timelines: 'timelines',
     canvases: 'canvas',
     knowledge: 'knowledge_base',
     entities: 'relationships',
@@ -162,6 +165,8 @@ const collectionFeature: Record<string, string> = {
 };
 
 const collectionLabels: Record<string, string> = {
+    projects: 'Projects',
+    timelines: 'Timelines',
     docs: 'Documents',
     resources: 'Resources',
     canvases: 'Canvases',
@@ -219,40 +224,54 @@ const groupedResults = computed(() => {
     return Object.values(groups);
 });
 
+const visibleCount = computed(() => groupedResults.value.reduce((sum, group) => sum + group.items.length, 0));
+const {showNotesPanel,noteToOpen,showAgenda}=useGlobalKeyboard();
+const resultsPanel=ref<HTMLElement>();
+let scroll=0,request=0,returning=false;
+async function openResult(e:MouseEvent,result:SearchResult,navigate:(e:MouseEvent)=>unknown) {
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+    const endpoint = resultEndpoint(result);
+    if (!endpoint) { e.preventDefault(); return; }
+    if (auth.authRequired) {
+        e.preventDefault();
+        const generation = ++request;
+        try {
+            const response = await api.get(endpoint);
+            if (Number(response.data?.id) !== Number(result.id)) throw new Error('Result unavailable');
+        } catch {
+            if (generation === request) inaccessible.value = true;
+            return;
+        }
+        if (generation !== request || !props.show) return;
+    }
+    inaccessible.value = false;
+    returning=true;
+    scroll=resultsPanel.value?.scrollTop||0;
+    if(result.collection==='notes'){
+        e.preventDefault();noteToOpen.value=Number(result.id);showNotesPanel.value=true;
+    }else if(result.collection==='events'){
+        e.preventDefault();eventToOpen.value=Number(result.id);showAgenda.value=true;
+    }else if (auth.authRequired) void router.push(getResultLink(result));
+    else navigate(e);
+    close();
+}
 async function performSearch() {
+    const current=++request;
     if (!term.value) return;
+    lookupFailed.value = false;
+    inaccessible.value = false;
     loading.value = true;
     try {
-        results.value = await search(term.value, projectStore.currentProject?.id);
+        const data=await search(term.value, scoped.value?.id);
+        if(current===request)results.value=data;
     } catch (e) {
-        results.value = [];
+        if(current===request){ results.value=[]; lookupFailed.value=true; }
     } finally {
-        loading.value = false;
+        if(current===request)loading.value=false;
     }
 }
 
-function getResultLink(result: SearchResult) {
-    switch (result.collection) {
-        case 'docs':
-            return `/document/${result.id}`;
-        case 'resources':
-            return `/resource/${result.id}`;
-        case 'canvases':
-            return `/canvas/${result.id}`;
-        case 'notes':
-            return `/notes/${result.id}`;
-        case 'events':
-            return `/calendar`;
-        case 'knowledge':
-            return `/knowledge-base/${result.id}`;
-        case 'entities':
-            return `/relationships`;
-        case 'datasets':
-            return `/datasets/${result.id}`;
-        default:
-            return '#';
-    }
-}
+import { getResultLink, resultEndpoint } from '../services/search/resultLink';
 
 function close() {
     emit('close');
@@ -261,7 +280,23 @@ function close() {
 let debounceTimeout: ReturnType<typeof setTimeout> | null = null;
 const DEBOUNCE_DELAY = 300;
 
+onBeforeUnmount(()=>{request++;if(debounceTimeout)clearTimeout(debounceTimeout);});
+watch(workspace, () => {
+    if (debounceTimeout) clearTimeout(debounceTimeout);
+    results.value = [];
+    void performSearch();
+});
+watch(()=>projectStore.currentProject?.id,()=>{
+    if (returning && workspace.value) return;
+    workspace.value=false;
+    returning=false;
+    term.value='';
+    results.value=[];
+});
 watch(term, () => {
+    request++;
+    loading.value=false;
+    results.value=[];
     if (debounceTimeout) clearTimeout(debounceTimeout);
     debounceTimeout = setTimeout(() => {
         performSearch();
@@ -272,10 +307,15 @@ watch(
     () => props.show,
     (val) => {
         if (val) {
+            if(returning){
+                returning=false;
+                void nextTick(()=>{if(resultsPanel.value)resultsPanel.value.scrollTop=scroll;});
+            }
             setTimeout(() => {
                 inputRef.value?.focus();
             }, 0);
-        } else {
+        } else if(!returning) {
+            workspace.value = false;
             term.value = '';
             results.value = [];
         }

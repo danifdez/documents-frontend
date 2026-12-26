@@ -240,10 +240,13 @@ describe('inserting research material from the editor', () => {
     await fireEvent.click(title('Convert Table to Dataset'));
     expect((screen.getByLabelText('Type for City') as HTMLSelectElement).value).toBe('text');
     expect((screen.getByLabelText('Type for Pages') as HTMLSelectElement).value).toBe('number');
+    const replace=screen.getByRole('checkbox',{name:/Replace table/}) as HTMLInputElement;
+    expect(replace.checked).toBe(false);
+    await fireEvent.click(replace);
     await fireEvent.update(screen.getByLabelText('Dataset name'), '  Table inventory  ');
     await fireEvent.click(button('Create Dataset'));
     expect(api.post).toHaveBeenCalledExactlyOnceWith('/datasets/from-table', {
-      name: 'Table inventory', headers: ['City', 'Pages'], rows: [['Madrid', '15']], projectId: null,
+      name: 'Table inventory', headers: ['City', 'Pages'], rows: [['Madrid', '15']], types:['text','number'], projectId: null,
     });
     expect(await screen.findByRole('button', { name: 'Open Dataset' })).toBeTruthy();
     const richText = doc(editor().getHTML());

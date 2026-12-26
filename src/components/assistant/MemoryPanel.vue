@@ -24,16 +24,42 @@
                     Only consented, relevant entries are selected for each turn.
                 </p>
 
+                <input v-if="entries.length || search" v-model="search" type="search" aria-label="Filter memories"
+                    placeholder="Filter memories" class="workspace-filter w-full" />
+                <p v-if="search && !visible.length" class="text-xs text-text-muted">No matching memories</p>
+                <button v-if="!editing && assistantId" class="btn-secondary self-start" :disabled="memoryStore.loading" @click="editing = true">Add memory</button>
+                <form v-if="editing" class="rounded-lg border border-border bg-surface-elevated p-3 grid gap-2 text-xs" @submit.prevent="remember">
+                    <strong>{{ editId ? 'Edit memory' : 'Remember for future chats?' }}</strong>
+                    <label>Type
+                        <select v-model="kind" class="block w-full p-1.5 bg-surface border border-border rounded">
+                            <option v-for="(label, value) in MEMORY_TYPE_LABEL" :key="value" :value="value">{{ label }}</option>
+                        </select>
+                    </label>
+                    <label>Name
+                        <input v-model.trim="name" required maxlength="120" class="block w-full p-1.5 bg-surface border border-border rounded" />
+                    </label>
+                    <label>Details
+                        <textarea v-model="body" required maxlength="16000" rows="3" class="block w-full p-1.5 bg-surface border border-border rounded" />
+                    </label>
+                    <p class="text-text-secondary">Only this assistant can use it in future chats. You can forget it at any time.</p>
+                    <p v-if="failure" role="alert">{{ failure }}</p>
+                    <div class="flex flex-wrap gap-2 justify-end">
+                        <button class="btn-secondary" type="button" :disabled="saving" @click="reset">Cancel</button>
+                        <button class="btn-primary" :disabled="saving || !name || !body.trim()">{{ editId ? 'Save changes' : 'Remember' }}</button>
+                    </div>
+                </form>
+
                 <div v-if="memoryStore.loading && entries.length === 0" class="flex justify-center py-6">
                     <LoadingSpinner size="sm" />
                 </div>
 
-                <div v-else-if="entries.length === 0"
+                <p v-else-if="memoryStore.error" role="alert" class="text-xs text-text-secondary">{{ memoryStore.error }}</p>
+                <div v-else-if="!editing && entries.length === 0"
                     class="text-xs text-text-muted italic text-center py-6 px-4">
                     No consented memories yet.
                 </div>
 
-                <div v-for="entry in entries" :key="entry.id"
+                <div v-for="entry in visible" :key="entry.id"
                     class="rounded-lg border border-border bg-surface-elevated p-3 group">
                     <div class="flex items-start gap-2">
                         <span class="text-[10px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded shrink-0"
@@ -43,8 +69,9 @@
                         <div class="flex-1 min-w-0">
                             <div class="text-xs font-mono text-text-primary truncate">{{ entry.name }}</div>
                         </div>
-                        <button @click="handleRemove(entry.id, entry.name)" title="Forget"
-                            class="opacity-0 group-hover:opacity-100 transition-opacity text-[11px] text-text-muted hover:text-red-500 cursor-pointer">
+                        <button v-if="!editing" class="text-xs text-accent" @click="edit(entry)">Edit</button>
+                        <button :disabled="saving || editing" @click="handleRemove(entry.id, entry.name)" title="Forget"
+                            class="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[11px] text-text-muted hover:text-red-500 cursor-pointer">
                             Forget
                         </button>
                     </div>
@@ -55,7 +82,7 @@
                 </div>
             </div>
 
-            <footer v-if="entries.length > 0" class="border-t border-border px-4 py-2 shrink-0 flex justify-end">
+            <footer v-if="entries.length > 0 && !search && !editing" class="border-t border-border px-4 py-2 shrink-0 flex justify-end">
                 <button @click="handleClear"
                     class="text-[11px] text-text-muted hover:text-red-600 transition-colors cursor-pointer">
                     Clear all memory
@@ -67,10 +94,10 @@
 
 <script setup lang="ts">
 import { getErrorMessage, getResponseError } from '../../utils/errorDetails';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import LoadingSpinner from '../ui/LoadingSpinner.vue';
 import { useAssistantMemoryStore } from '../../store/assistantMemoryStore';
-import { MEMORY_TYPE_LABEL, type MemoryEntryType } from '../../types/AssistantMemory';
+import { MEMORY_TYPE_LABEL, type MemoryEntryType, type MemoryEntry } from '../../types/AssistantMemory';
 
 const props = defineProps<{
     show: boolean;
@@ -83,13 +110,60 @@ defineEmits<{
 
 const memoryStore = useAssistantMemoryStore();
 
+const kind = ref<MemoryEntryType>('preference');
+const name = ref('');
+const body = ref('');
+const editing = ref(false);
+const saving = ref(false);
+const failure = ref('');
+const search = ref('');
+const editId = ref<string | null>(null);
+function edit(entry: MemoryEntry) {
+    editId.value = entry.id;
+    name.value = entry.name;
+    kind.value = entry.type;
+    body.value = entry.body;
+    editing.value = true;
+}
+function reset() {
+    editId.value = null;
+    editing.value = false;
+    name.value = body.value = failure.value = '';
+    kind.value = 'preference';
+}
+async function remember() {
+    const id = props.assistantId;
+    if (!id || saving.value || !name.value || !body.value.trim()) return;
+    saving.value = true;
+    failure.value = '';
+    try {
+        const payload = { type: kind.value, name: name.value, body: body.value.trim() };
+        if (editId.value) await memoryStore.update(id, editId.value, payload);
+        else await memoryStore.add(id, payload);
+        if (props.assistantId === id) reset();
+    } catch (error) {
+        if (props.assistantId === id) failure.value = getResponseError(error) || 'Could not save this memory.';
+    } finally {
+        saving.value = false;
+    }
+}
+
 const entries = computed(() =>
     props.assistantId != null ? memoryStore.entriesFor(props.assistantId) : [],
 );
 
+const visible = computed(() => {
+    const query = search.value.trim().toLocaleLowerCase();
+    return entries.value.filter(entry => [entry.name, entry.body, entry.type,
+        entry.sourceKind === 'manual' ? 'Added by you' : 'Confirmed by you',
+    ].some(value => value.toLocaleLowerCase().includes(query)));
+});
+
 watch(
     () => [props.show, props.assistantId] as const,
     async ([show, id]) => {
+        search.value = '';
+        reset();
         if (show && id != null) {
             await memoryStore.load(id);
         }

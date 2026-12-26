@@ -6,6 +6,7 @@ export interface AnnotationAnchor {
     quote?: string;
     prefix?: string;
     suffix?: string;
+    sourcePage?: number;
     position?: number;
 }
 
@@ -28,6 +29,7 @@ export const useMarkCreate = () => {
             if (anchor.prefix !== undefined) payload.prefix = anchor.prefix;
             if (anchor.suffix !== undefined) payload.suffix = anchor.suffix;
             if (anchor.position !== undefined) payload.position = anchor.position;
+            if (anchor.sourcePage!==undefined) payload.sourcePage=anchor.sourcePage;
             payload[entityType] = Number(entityId);
 
             const response = await apiClient.post('/marks', payload);

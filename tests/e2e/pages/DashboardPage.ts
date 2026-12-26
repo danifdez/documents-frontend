@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { BasePage } from './BasePage';
 
 export class DashboardPage extends BasePage {
-  get heading() { return this.page.locator('h1:has-text("Projects")'); }
+  get heading() { return this.page.locator('h1:has-text("Home")'); }
   get newProjectButton() { return this.page.locator('button:has-text("New Project")'); }
   get importResourceButton() { return this.page.locator('button:has-text("Import Resource")'); }
 

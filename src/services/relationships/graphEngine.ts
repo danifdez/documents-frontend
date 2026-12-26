@@ -324,6 +324,7 @@ function drawEdgeArrow(
     ctx.fillStyle = `rgba(148,163,184,${arrowAlpha})`;
     ctx.fill();
 }
+type LabelBounds = { x: number; y: number; halfWidth: number };
 function drawEdgeLabel(
     ctx: CanvasRenderingContext2D,
     s: SimNode,
@@ -332,6 +333,8 @@ function drawEdgeLabel(
     cpy: number,
     curveAmount: number,
     labelAlpha: number,
+    occupied: LabelBounds[],
+    dense: boolean,
     mutedColor: string,
     l: SimLink,
 ): void {
@@ -343,7 +346,16 @@ function drawEdgeLabel(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     const lbl = l.predicate.replaceAll('_', ' ');
-    ctx.fillText(lbl.length > 24 ? lbl.slice(0, 23) + '…' : lbl, labelX, labelY - 4);
+    const text = lbl.length > 24 ? lbl.slice(0, 23) + '…' : lbl;
+    const halfWidth = ctx.measureText(text).width / 2 + 3;
+    // Keep parallel predicates readable without moving a dense label to a different edge.
+    for (const offset of dense ? [0] : [0, 14, -14, 28, -28]) {
+        const y = labelY + offset;
+        if (occupied.some(box => Math.abs(box.y - y) < 14 && Math.abs(box.x - labelX) < box.halfWidth + halfWidth)) continue;
+        ctx.fillText(text, labelX, y - 4);
+        occupied.push({ x: labelX, y, halfWidth });
+        break;
+    }
     ctx.globalAlpha = 1;
 }
 function drawEdges(
@@ -355,6 +367,7 @@ function drawEdges(
     highlightEdges: Set<number>,
 ): void {
     // Count parallel edges between same node pairs to curve them
+    const occupied: LabelBounds[] = [];
     const edgePairCount = new Map<string, number>();
     const edgePairIndex = new Map<string, number>();
     for (const l of links) {
@@ -381,7 +394,9 @@ function drawEdges(
 
         drawEdgePath(ctx, s, t, cpx, cpy, curveAmount, isActive, edgeAlpha, l);
         drawEdgeArrow(ctx, t, dx, dy, cpx, cpy, curveAmount, arrowAlpha);
-        drawEdgeLabel(ctx, s, t, cpx, cpy, curveAmount, labelAlpha, mutedColor, l);
+        // Dense graphs reveal predicates on selection, with one label per pair.
+        if (links.length > 50 && (!hasSelection || !isActive || idx > 0)) return;
+        drawEdgeLabel(ctx, s, t, cpx, cpy, curveAmount, labelAlpha, occupied, links.length > 50, mutedColor, l);
     });
 }
 
@@ -416,7 +431,13 @@ function drawNodeName(ctx: CanvasRenderingContext2D, n: SimNode): void {
     const lineHeight = fontSize * 1.2;
     const startY = n.y - ((displayLines.length - 1) * lineHeight) / 2;
     for (let i = 0; i < displayLines.length; i++) {
-        ctx.fillText(displayLines[i], n.x, startY + i * lineHeight);
+        let label = displayLines[i];
+        if (ctx.measureText(label).width > maxWidth) {
+            label = label.slice(0, 40);
+            while (label.length && ctx.measureText(label + '…').width > maxWidth) label = label.slice(0, -1);
+            label += '…';
+        }
+        ctx.fillText(label, n.x, startY + i * lineHeight);
     }
 }
 

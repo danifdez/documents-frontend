@@ -1,8 +1,13 @@
 <template>
-    <div class="h-full flex flex-col overflow-hidden">
+    <div :class="compact ? 'flex min-h-0 flex-col' : 'h-full flex flex-col overflow-hidden'">
+        <AgendaWeek v-if="compact" :date="currentDate" :scope-id="projectId" :project="scopeProject"
+            :events="events" :loading="isLoading" :failed="!!error" @open="handleEventClick" @create="openCreateModal"
+            @select="currentDate = $event" @retry="loadMonthEvents" @scope="agendaScope = $event"
+            @alarm="openAlarm" @close="emit('close')" />
+        <template v-else>
         <div class="px-6 py-5 shrink-0">
             <!-- Breadcrumb -->
-            <Breadcrumb :items="breadcrumbItems" />
+            <Breadcrumb v-if="scopeId === undefined" :items="breadcrumbItems" />
             <!-- Header -->
             <CalendarHeader :currentDate="currentDate" :view="calendarView"
                 @prev="navigatePrev" @next="navigateNext" @today="goToToday"
@@ -35,6 +40,7 @@
             </div>
         </div>
 
+        </template>
         <!-- Event Modal -->
         <EventModal v-model="showEventModal" :event="selectedEvent" :projects="projects" :defaultDate="selectedDate"
             :defaultProjectId="projectId" @submit="handleEventSubmit" @delete="handleEventDelete"
@@ -55,6 +61,7 @@ import LoadingSpinner from '../components/ui/LoadingSpinner.vue';
 import Breadcrumb from '../components/ui/Breadcrumb.vue';
 import { useCalendarEvents } from '../services/calendar/useCalendarEvents';
 import { useProjectList } from '../services/projects/useProjectList';
+import AgendaWeek from '../components/calendar/AgendaWeek.vue';
 import CalendarHeader from '../components/calendar/CalendarHeader.vue';
 import CalendarGrid from '../components/calendar/CalendarGrid.vue';
 import WeekGrid from '../components/calendar/WeekGrid.vue';
@@ -65,14 +72,20 @@ import { useCalendarOccurrences } from '../services/calendar/useCalendarOccurren
 import { useProjectDirectory } from '../services/projects/useProjectDirectory';
 
 const route = useRoute();
-const { events, isLoading, loadEventsByRange, createEvent, updateEvent, deleteEvent } = useCalendarEvents();
+const { events, isLoading, error, loadEventsByRange, createEvent, updateEvent, deleteEvent } = useCalendarEvents();
 // Separate instance so loadEvent doesn't toggle the page-level isLoading spinner.
 const { loadEvent } = useCalendarEvents();
 const { unmarkOccurrenceComplete } = useCalendarOccurrences();
 const { fetchProject } = useProjectDirectory();
 const { projects, loadProjects } = useProjectList();
 
+const props = defineProps<{ scopeId?: number | null; scopeProject?: {id:number;name:string} | null; compact?: boolean }>();
+const emit = defineEmits<{ close: [] }>();
+const agendaScope = ref(props.scopeId ?? null);
+watch(() => props.scopeId, id => { agendaScope.value = id ?? null; });
 const projectId = computed(() => {
+    if (props.compact) return agendaScope.value;
+    if (props.scopeId !== undefined) return props.scopeId;
     const id = route.params.id;
     return id ? Number(id) : null;
 });
@@ -107,7 +120,11 @@ function getMonthRange(date: Date): { start: string; end: string } {
 
 async function loadMonthEvents() {
     const { start, end } = getMonthRange(currentDate.value);
-    await loadEventsByRange(start, end, projectId.value || undefined);
+    try {
+        await loadEventsByRange(start, end, projectId.value || undefined);
+    } catch (reason) {
+        if (!props.compact) console.error('Error loading events:', reason);
+    }
 }
 
 function navigatePrev() {
@@ -193,19 +210,37 @@ async function confirmDeleteEvent() {
     selectedEvent.value = null;
 }
 
-watch(currentDate, () => {
+watch([currentDate, projectId], () => {
     loadMonthEvents();
 });
 
+import { eventToOpen } from '../composables/useGlobalKeyboard';
+watch(eventToOpen, id => {
+    if (!props.compact || !id) return;
+    eventToOpen.value = null;
+    void openAlarm(id);
+}, { immediate: true });
+
 async function openEventByIdFromRoute() {
+    if (props.scopeId !== undefined) return;
     const raw = route.query.eventId;
     if (!raw) return;
     const id = Number(Array.isArray(raw) ? raw[0] : raw);
     if (!id) return;
+    await openAlarm(id);
+}
+
+async function openAlarm(id: number, occurrenceStart?: string) {
     try {
         const event = await loadEvent(id);
         if (event) {
-            selectedEvent.value = event as CalendarEvent;
+            const occurrence = occurrenceStart && events.value.find(item =>
+                item.id === id && Date.parse(item.occurrenceStart ?? '') === Date.parse(occurrenceStart),
+            );
+            selectedEvent.value = occurrence || { ...event, occurrenceStart };
+            if (occurrenceStart && Number.isFinite(Date.parse(occurrenceStart))) {
+                selectedDay.value = currentDate.value = new Date(occurrenceStart);
+            }
             showEventModal.value = true;
         }
     } catch {
@@ -214,7 +249,7 @@ async function openEventByIdFromRoute() {
 }
 
 onMounted(async () => {
-    if (projectId.value) {
+    if (projectId.value && props.scopeId === undefined) {
         try {
             const project = await fetchProject(projectId.value);
             projectName.value = project.name;

@@ -4,7 +4,7 @@
         <!-- Item type + CiteKey -->
         <div class="flex gap-3">
             <div class="flex-1">
-                <label :for="`${formId}-entry-type`" class="block text-xs font-medium text-text-muted mb-1">Tipo de elemento</label>
+                <label :for="`${formId}-entry-type`" class="block text-xs font-medium text-text-muted mb-1">Item type</label>
                 <select :id="`${formId}-entry-type`" v-model="form.entryType"
                     class="w-full px-2 py-1.5 text-sm border border-border rounded focus:outline-none focus:ring-2 focus:ring-accent bg-surface-elevated">
                     <optgroup v-for="group in itemTypeGroups" :key="group.label" :label="group.label">
@@ -13,20 +13,20 @@
                 </select>
             </div>
             <div class="w-44">
-                <label :for="`${formId}-cite-key`" class="block text-xs font-medium text-text-muted mb-1">Clave BibTeX</label>
+                <label :for="`${formId}-cite-key`" class="block text-xs font-medium text-text-muted mb-1">BibTeX key</label>
                 <input :id="`${formId}-cite-key`" v-model="form.citeKey" type="text" placeholder="autor2024"
                     class="w-full px-2 py-1.5 text-sm border border-border rounded focus:outline-none focus:ring-2 focus:ring-accent" />
             </div>
         </div>
 
         <!-- Title -->
-        <FormField label="Título *" v-model="form.title" required placeholder="Título del trabajo" />
-        <FormField v-if="showField('shortTitle')" label="Título corto" v-model="form.shortTitle" />
+        <FormField label="Title *" v-model="form.title" required placeholder="Title of the work" />
+        <FormField v-if="showField('shortTitle')" label="Short title" v-model="form.shortTitle" />
 
         <!-- Creators -->
         <div>
             <div class="flex items-center justify-between mb-1.5">
-                <span class="text-xs font-medium text-text-muted">Autores / Creadores</span>
+                <span class="text-xs font-medium text-text-muted">Authors / Creators</span>
                 <div class="flex gap-1">
                     <button v-for="role in availableCreatorTypes" :key="role.value" type="button"
                         @click="addCreator(role.value)"
@@ -41,9 +41,9 @@
                         class="w-28 px-2 py-1.5 text-xs border border-border rounded bg-surface-elevated focus:outline-none">
                         <option v-for="ct in allCreatorTypes" :key="ct.value" :value="ct.value">{{ ct.label }}</option>
                     </select>
-                    <input aria-label="Last name" v-model="creator.lastName" type="text" placeholder="Apellido"
+                    <input aria-label="Last name" v-model="creator.lastName" type="text" placeholder="Last name"
                         class="flex-1 px-2 py-1.5 text-sm border border-border rounded focus:outline-none focus:ring-2 focus:ring-accent" />
-                    <input aria-label="First name" v-model="creator.firstName" type="text" placeholder="Nombre"
+                    <input aria-label="First name" v-model="creator.firstName" type="text" placeholder="First name"
                         class="flex-1 px-2 py-1.5 text-sm border border-border rounded focus:outline-none focus:ring-2 focus:ring-accent" />
                     <button aria-label="Remove creator" type="button" @click="removeCreator(idx)"
                         class="p-1 text-text-muted hover:text-red-500 shrink-0">
@@ -54,64 +54,63 @@
                         </svg>
                     </button>
                 </div>
-                <div v-if="!form.creators || form.creators.length === 0" class="text-xs text-text-muted italic py-1">Sin
-                    creadores añadidos</div>
+                <div v-if="!form.creators || form.creators.length === 0" class="text-xs text-text-muted italic py-1">No creators added</div>
             </div>
         </div>
 
         <!-- Abstract -->
-        <FormField label="Resumen" v-model="form.abstract" type="textarea" placeholder="Resumen del trabajo..." />
+        <FormField label="Abstract" v-model="form.abstract" type="textarea" placeholder="Abstract..." />
 
         <!-- Publication details — vary by type -->
         <div class="grid grid-cols-2 gap-3">
             <!-- Journal -->
-            <FormField v-if="showField('journal')" class="col-span-2" label="Publicación" v-model="form.journal"
+            <FormField v-if="showField('journal')" class="col-span-2" label="Publication" v-model="form.journal"
                 :placeholder="journalPlaceholder" />
-            <FormField v-if="showField('journalAbbreviation')" label="Abreviatura" v-model="form.journalAbbreviation" />
+            <FormField v-if="showField('journalAbbreviation')" label="Abbreviation" v-model="form.journalAbbreviation" />
 
             <!-- Booktitle / proceedingsTitle -->
             <FormField v-if="showField('booktitle')" class="col-span-2" :label="booktitleLabel"
                 v-model="form.booktitle" />
 
             <!-- Conference name -->
-            <FormField v-if="showField('conferenceName')" class="col-span-2" label="Nombre del congreso"
+            <FormField v-if="showField('conferenceName')" class="col-span-2" label="Conference name"
                 v-model="form.conferenceName" />
 
             <!-- Volume / Issue / Pages -->
-            <FormField v-if="showField('volume')" label="Volumen" v-model="form.volume" />
+            <FormField v-if="showField('volume')" label="Volume" v-model="form.volume" />
             <FormField v-if="showField('number')" :label="numberLabel" v-model="form.number" />
-            <FormField v-if="showField('pages')" label="Páginas" v-model="form.pages" placeholder="1-15" />
-            <FormField v-if="showField('numberOfPages')" label="Nº de páginas" v-model="form.numberOfPages" />
+            <FormField v-if="showField('pages')" label="Pages" v-model="form.pages" placeholder="1-15" />
+            <FormField v-if="showField('numberOfPages')" label="Page count" v-model="form.numberOfPages" />
 
             <!-- Year -->
-            <FormField label="Año" v-model="form.year" placeholder="2024" />
+            <FormField label="Year" v-model="form.year" placeholder="2024" />
 
             <!-- Edition -->
-            <FormField v-if="showField('edition')" label="Edición" v-model="form.edition" />
+            <FormField v-if="showField('edition')" label="Edition" v-model="form.edition" />
 
             <!-- Publisher / Place -->
-            <FormField v-if="showField('publisher')" label="Editorial" v-model="form.publisher" />
-            <FormField v-if="showField('place')" label="Lugar" v-model="form.place" />
+            <FormField v-if="showField('publisher')" label="Publisher" v-model="form.publisher" />
+            <FormField v-if="showField('place')" label="Place" v-model="form.place" />
 
             <!-- Series -->
-            <FormField v-if="showField('series')" class="col-span-2" label="Serie" v-model="form.series" />
-            <FormField v-if="showField('series')" label="Número de serie" v-model="form.seriesNumber" />
-            <FormField v-if="showField('numberOfVolumes')" label="Nº de volúmenes" v-model="form.numberOfVolumes" />
+            <FormField v-if="showField('series')" class="col-span-2" label="Series" v-model="form.series" />
+            <FormField v-if="showField('series')" label="Series number" v-model="form.seriesNumber" />
+            <FormField v-if="showField('numberOfVolumes')" label="Volume count" v-model="form.numberOfVolumes" />
 
             <!-- Institution / University / ThesisType / ReportType -->
             <FormField v-if="showField('institution')" class="col-span-2" :label="institutionLabel"
                 v-model="form.institution" />
-            <FormField v-if="showField('university')" class="col-span-2" label="Universidad"
+            <FormField v-if="showField('university')" class="col-span-2" label="University"
                 v-model="form.university" />
-            <FormField v-if="showField('thesisType')" label="Tipo de tesis" v-model="form.thesisType"
-                placeholder="Doctoral, Máster..." />
-            <FormField v-if="showField('reportNumber')" label="Nº de informe" v-model="form.reportNumber" />
-            <FormField v-if="showField('reportType')" label="Tipo de informe" v-model="form.reportType" />
+            <FormField v-if="showField('thesisType')" label="Thesis type" v-model="form.thesisType"
+                placeholder="Doctoral, Master..." />
+            <FormField v-if="showField('reportNumber')" label="Report number" v-model="form.reportNumber" />
+            <FormField v-if="showField('reportType')" label="Report type" v-model="form.reportType" />
 
             <!-- Website fields -->
-            <FormField v-if="showField('websiteTitle')" class="col-span-2" label="Título del sitio web"
+            <FormField v-if="showField('websiteTitle')" class="col-span-2" label="Website title"
                 v-model="form.websiteTitle" />
-            <FormField v-if="showField('websiteType')" class="col-span-2" label="Tipo de web"
+            <FormField v-if="showField('websiteType')" class="col-span-2" label="Website type"
                 v-model="form.websiteType" />
         </div>
 
@@ -121,7 +120,7 @@
             <FormField v-if="showField('isbn')" label="ISBN" v-model="form.isbn" />
             <FormField v-if="showField('issn')" label="ISSN" v-model="form.issn" />
             <FormField class="col-span-2" label="URL" v-model="form.url" />
-            <FormField v-if="showField('accessDate')" label="Fecha de acceso" v-model="form.accessDate"
+            <FormField v-if="showField('accessDate')" label="Accessed" v-model="form.accessDate"
                 placeholder="2024-01-15" />
         </div>
 
@@ -134,20 +133,20 @@
                         d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
                         clip-rule="evenodd" />
                 </svg>
-                Campos de archivo / biblioteca
+                Archive and library fields
             </summary>
             <div class="mt-2 grid grid-cols-2 gap-3">
-                <FormField class="col-span-2" label="Archivo" v-model="form.archive" />
-                <FormField class="col-span-2" label="Ubicación en archivo" v-model="form.archiveLocation" />
-                <FormField label="Signatura" v-model="form.callNumber" />
-                <FormField label="Idioma" v-model="form.language" placeholder="es, en, fr..." />
-                <FormField class="col-span-2" label="Derechos" v-model="form.rights" />
+                <FormField class="col-span-2" label="Archive" v-model="form.archive" />
+                <FormField class="col-span-2" label="Location in archive" v-model="form.archiveLocation" />
+                <FormField label="Call number" v-model="form.callNumber" />
+                <FormField label="Language" v-model="form.language" placeholder="es, en, fr..." />
+                <FormField class="col-span-2" label="Rights" v-model="form.rights" />
             </div>
         </details>
 
         <!-- Note / Extra -->
         <div class="grid grid-cols-2 gap-3">
-            <FormField class="col-span-2" label="Nota" v-model="form.note" />
+            <FormField class="col-span-2" label="Note" v-model="form.note" />
             <FormField class="col-span-2" label="Extra" v-model="form.extra" type="textarea" :rows="2" />
         </div>
 
@@ -184,61 +183,61 @@ const emit = defineEmits<{
 // --- Item types grouped ---
 const itemTypeGroups = [
     {
-        label: 'Artículos',
+        label: 'Articles',
         types: [
-            { value: 'journalArticle', label: 'Artículo de revista' },
-            { value: 'magazineArticle', label: 'Artículo de magazine' },
-            { value: 'newspaperArticle', label: 'Artículo de periódico' },
+            { value: 'journalArticle', label: 'Journal article' },
+            { value: 'magazineArticle', label: 'Magazine article' },
+            { value: 'newspaperArticle', label: 'Newspaper article' },
         ],
     },
     {
-        label: 'Libros',
+        label: 'Books',
         types: [
-            { value: 'book', label: 'Libro' },
-            { value: 'bookSection', label: 'Sección de libro' },
-            { value: 'encyclopediaArticle', label: 'Artículo de enciclopedia' },
+            { value: 'book', label: 'Book' },
+            { value: 'bookSection', label: 'Book chapter' },
+            { value: 'encyclopediaArticle', label: 'Encyclopedia article' },
         ],
     },
     {
-        label: 'Conferencias y actas',
+        label: 'Conferences and proceedings',
         types: [
-            { value: 'conferencePaper', label: 'Artículo de conferencia' },
-            { value: 'presentation', label: 'Presentación' },
+            { value: 'conferencePaper', label: 'Conference paper' },
+            { value: 'presentation', label: 'Presentation' },
         ],
     },
     {
-        label: 'Tesis e informes',
+        label: 'Theses and reports',
         types: [
-            { value: 'thesis', label: 'Tesis' },
-            { value: 'report', label: 'Informe' },
+            { value: 'thesis', label: 'Thesis' },
+            { value: 'report', label: 'Report' },
         ],
     },
     {
-        label: 'Web y digital',
+        label: 'Web and digital',
         types: [
-            { value: 'webpage', label: 'Página web' },
-            { value: 'blogPost', label: 'Entrada de blog' },
-            { value: 'forumPost', label: 'Entrada de foro' },
-            { value: 'dataset', label: 'Conjunto de datos' },
+            { value: 'webpage', label: 'Web page' },
+            { value: 'blogPost', label: 'Blog post' },
+            { value: 'forumPost', label: 'Forum post' },
+            { value: 'dataset', label: 'Dataset' },
             { value: 'software', label: 'Software' },
         ],
     },
     {
-        label: 'Otros',
+        label: 'Other',
         types: [
-            { value: 'document', label: 'Documento' },
-            { value: 'misc', label: 'Otros' },
+            { value: 'document', label: 'Document' },
+            { value: 'misc', label: 'Other' },
         ],
     },
 ];
 
 const allCreatorTypes = [
-    { value: 'author', label: 'Autor' },
+    { value: 'author', label: 'Author' },
     { value: 'editor', label: 'Editor' },
-    { value: 'translator', label: 'Traductor' },
-    { value: 'seriesEditor', label: 'Editor de serie' },
-    { value: 'contributor', label: 'Colaborador' },
-    { value: 'reviewedAuthor', label: 'Autor reseñado' },
+    { value: 'translator', label: 'Translator' },
+    { value: 'seriesEditor', label: 'Series editor' },
+    { value: 'contributor', label: 'Contributor' },
+    { value: 'reviewedAuthor', label: 'Reviewed author' },
 ];
 
 // Per-type default creator roles shown as quick-add buttons
@@ -246,16 +245,16 @@ const availableCreatorTypes = computed(() => {
     const t = form.value.entryType;
     if (t === 'book' || t === 'bookSection' || t === 'encyclopediaArticle') {
         return [
-            { value: 'author', label: 'Autor' },
+            { value: 'author', label: 'Author' },
             { value: 'editor', label: 'Editor' },
             { value: 'translator', label: 'Trad.' },
         ];
     }
     if (t === 'thesis' || t === 'report') {
-        return [{ value: 'author', label: 'Autor' }];
+        return [{ value: 'author', label: 'Author' }];
     }
     return [
-        { value: 'author', label: 'Autor' },
+        { value: 'author', label: 'Author' },
         { value: 'editor', label: 'Editor' },
     ];
 });
@@ -295,20 +294,20 @@ function showField(field: FieldKey): boolean {
 
 const journalPlaceholder = computed(() => {
     const t = form.value.entryType;
-    if (t === 'magazineArticle') return 'Nombre del magazine';
-    if (t === 'newspaperArticle') return 'Nombre del periódico';
-    return 'Nombre de la revista';
+    if (t === 'magazineArticle') return 'Magazine name';
+    if (t === 'newspaperArticle') return 'Newspaper name';
+    return 'Journal name';
 });
 
 const booktitleLabel = computed(() => {
     const t = form.value.entryType;
-    if (t === 'bookSection' || t === 'encyclopediaArticle') return 'Título del libro';
-    if (t === 'conferencePaper') return 'Título de las actas';
-    return 'Libro / Actas';
+    if (t === 'bookSection' || t === 'encyclopediaArticle') return 'Book title';
+    if (t === 'conferencePaper') return 'Proceedings title';
+    return 'Book / proceedings';
 });
 
-const numberLabel = 'Número';
-const institutionLabel = 'Institución';
+const numberLabel = 'Number';
+const institutionLabel = 'Institution';
 
 // --- Form state ---
 function emptyForm(): Partial<BibliographyEntry> {

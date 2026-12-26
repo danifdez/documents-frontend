@@ -1,6 +1,12 @@
 <template>
     <Modal v-model="showModal" :title="isEditing ? 'Edit Event' : 'New Event'">
         <form @submit.prevent="handleSubmit" class="space-y-4">
+            <p v-if="event?.recurrenceRule && event.occurrenceStart" class="text-xs text-text-secondary">
+                Selected occurrence · <time :datetime="event.occurrenceStart">{{ event.allDay
+                    ? new Date(event.occurrenceStart).toLocaleDateString()
+                    : new Date(event.occurrenceStart).toLocaleString() }}</time>.
+                Edits apply to the series.
+            </p>
             <FormField label="Title *" v-model="form.title" placeholder="Event title" required />
             <FormField label="Description" v-model="form.description" type="textarea" placeholder="Optional description" :rows="2" />
 

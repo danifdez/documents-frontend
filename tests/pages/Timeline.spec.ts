@@ -264,9 +264,15 @@ describe('timeline dataset import', () => {
     { id: 2, data: { title: 'Undated exhibition' } },
   ];
 
-  async function openImport() {
+  async function openImport(counts = false) {
     const get = api.get.getMockImplementation()!;
     api.get.mockImplementation(async (path, ...args) => {
+      if (counts && path === '/timelines/7') return { data: {
+        ...timeline, timelineData: Array.from({ length: 8 }, (_, i) => ({ ...milestone, id: 'm'+i, title: 'Manual '+i })),
+      } };
+      if (counts && path === '/datasets/81/records') return { data: { total: 12,
+        records: Array.from({ length: 12 }, (_, i) => ({ id: i + 1, data: { ...records[0].data, title: 'Incoming '+i } })),
+      } };
       if (path === '/datasets') return { data: [{ id: 81, name: 'Exhibitions register' }, { id: 82, name: 'Unavailable' }] };
       if (path === '/datasets/81') return { data: { id: 81, schema } };
       if (path === '/datasets/81/records') return { data: { records, total: records.length } };
@@ -278,6 +284,32 @@ describe('timeline dataset import', () => {
     await screen.findByRole('option', { name: 'Exhibitions register' });
     return screen.getByRole('combobox', { name: 'Dataset' });
   }
+
+  it.each(['cancel', 'append', 'sync'])('starts with eight manual events before %s', async mode => {
+    const dataset = await openImport(true);
+    await fireEvent.update(dataset, '81');
+    await screen.findByRole('cell', { name: 'Incoming 0' });
+    if (mode === 'cancel') {
+      await fireEvent.click(button('Cancel'));
+      expect(api.patch).not.toHaveBeenCalled();
+      expect(screen.getByText('8 events')).toBeTruthy();
+      return;
+    }
+    const sync = mode === 'sync';
+    if (sync) await fireEvent.click(screen.getByRole('checkbox', { name: 'Keep synced with dataset' }));
+    await fireEvent.click(button(sync ? 'Import & Sync 12 events' : 'Import 12 events'));
+    const saved = api.patch.mock.calls.find(([, body]) => body.timelineData)?.[1].timelineData;
+    expect(saved).toHaveLength(sync ? 12 : 20);
+    expect(new Set(saved.map((item: { title: string }) => item.title)).size).toBe(saved.length);
+    if (sync) {
+      await screen.findByTitle('Unsync from dataset');
+      expect(screen.getByText('12 events')).toBeTruthy();
+      expect(screen.queryAllByTitle('Delete')).toHaveLength(0);
+      await fireEvent.click(screen.getAllByText('Incoming 0')[0]);
+      expect((screen.getByLabelText('Event title') as HTMLInputElement).disabled).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    }
+  });
 
   it('previews record mappings, skips invalid rows and appends events to the manual timeline', async () => {
     const dataset = await openImport();
@@ -360,6 +392,25 @@ describe('timeline image export', () => {
     await fireEvent.click(button('Download as PNG'));
     await waitFor(() => expect(links).toEqual([{ file: timeline.name + '.png', url: png }]));
     expect(renderPng).toHaveBeenCalledExactlyOnceWith(document.querySelector('[data-timeline-export]'), { backgroundColor: '#fffaef', pixelRatio: 2 });
+  });
+
+  it('exports the active timeline at its full scroll size when another pane is present', async () => {
+    await openTimeline();
+    const layout = document.querySelector<HTMLElement>('[data-timeline-export]')!;
+    const other = document.createElement('div');
+    other.dataset.timelineExport = '';
+    document.body.prepend(other);
+    try {
+      Object.defineProperties(layout, { scrollWidth: { value: 1420 }, scrollHeight: { value: 870 } });
+      renderPng.mockResolvedValue(png);
+      await fireEvent.click(button('Export'));
+      await fireEvent.click(button('Download as PNG'));
+      await waitFor(() => expect(renderPng).toHaveBeenCalledWith(
+        layout, expect.objectContaining({ width: 1420, height: 870 }),
+      ));
+    } finally {
+      other.remove();
+    }
   });
 
   it('uploads a named image as a project resource and preserves the timeline on conversion failure', async () => {

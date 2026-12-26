@@ -24,12 +24,17 @@ const findNote = (name: string) => screen.findByRole('button', { name: new RegEx
 const title = () => screen.getByRole('textbox', { name: 'Note title' }) as HTMLInputElement;
 let records: Note[];
 
-async function openPanel(project: Project | null = archive, initialNoteId?: number) {
+async function openPanel(project: Project | null = archive, initialNoteId?: number, voice = false) {
   const pinia = createPinia();
   useProjectStore(pinia).setCurrentProject(project);
   const view = render(NotesPanel, {
     props: { modelValue: false, initialNoteId, quickCreate: 0 },
-    global: { plugins: [pinia] },
+    global: { plugins: [pinia], stubs: voice ? { VoiceCaptureButton: {
+      emits: ['state-change', 'transcribed'],
+      template: `<div><button @click="$emit('state-change','recording')">Record</button>
+        <button @click="$emit('transcribed','pending words',false)">Dictate</button>
+        <button @click="$emit('transcribed','late words',true)">Late result</button></div>`,
+    } } : {} },
   });
   await view.rerender({ modelValue: true });
   await findNote(older.title);
@@ -132,6 +137,34 @@ describe('research notes panel', () => {
       content: '<h3>Survey material</h3><p></p>',
     }), { timeout: 1800 });
     expect(view.emitted()['note:changed']).toHaveLength(1);
+  });
+
+  it('keeps unsaved changes on failure and flushes before closing', async () => {
+    const view = await openPanel();
+    await fireEvent.click(await findNote(older.title));
+    await screen.findByText('Survey material');
+    await fireEvent.click(button('H2'));
+    api.patch.mockRejectedValueOnce(new Error('Unavailable'));
+    await fireEvent.click(button('Close notes'));
+    await screen.findByText('Retry save');
+    expect(view.emitted()['update:modelValue']).toBeUndefined();
+    await fireEvent.click(button('Close notes'));
+    await waitFor(() => expect(view.emitted()['update:modelValue']).toEqual([[false]]));
+    expect(api.patch).toHaveBeenLastCalledWith('/notes/10', { content: '<h2>Survey material</h2><p></p>' });
+  });
+
+  it('keeps dictated words in their original note and ignores a late result after switching', async () => {
+    await openPanel(archive, undefined, true);
+    await fireEvent.click(await findNote(older.title));
+    await screen.findByText('Survey material');
+    await fireEvent.click(button('Record'));
+    await fireEvent.click(button('Dictate'));
+    await fireEvent.click(await findNote(recent.title));
+    await screen.findByText('Référence to the interview.');
+    await fireEvent.click(button('Late result'));
+    expect(api.patch).toHaveBeenCalledWith('/notes/10', {content:expect.stringContaining('pending words')});
+    expect(screen.queryByText(/late words/)).toBeNull();
+    expect(title().value).toBe(recent.title);
   });
 
   it('flushes content for the previous note when switching before autosave', async () => {

@@ -1,10 +1,10 @@
 <template>
     <Teleport to="body">
         <Transition name="assistant-modal" appear>
-            <div v-if="modelValue" class="assistant-modal-overlay" @keydown.esc.stop="close" tabindex="-1">
+            <div v-if="modelValue" class="assistant-modal-overlay" :class="{docked:!expanded, 'bottom-dock': bottom, minimized}" @keydown.esc.stop="onKeydown" tabindex="-1">
                 <div class="assistant-modal-container">
                     <!-- Sidebar -->
-                    <AssistantSidebar
+                    <AssistantSidebar v-show="expanded || showNavigation"
                         :selection="selectionKey"
                         @new-agent="openAgentEditor(null)"
                         @edit-agent="openAgentEditor"
@@ -15,16 +15,16 @@
                     <div class="flex-1 min-w-0 flex flex-col bg-surface-elevated">
                         <!-- Header -->
                         <header class="flex items-center gap-3 px-5 py-3 border-b border-border shrink-0">
-                            <div class="text-xl leading-none">{{ headerIcon }}</div>
+                            <IconButton v-if="!expanded" icon="sidebar" label="Conversations and agents" @click="showNavigation=!showNavigation"/>
                             <div class="min-w-0 flex-1">
                                 <div class="flex items-baseline gap-2">
-                                    <h2 class="font-semibold text-text-primary truncate">{{ headerName }}</h2>
-                                    <code v-if="headerFolderScope"
+                                    <h2 class="font-semibold text-text-primary truncate" :title="headerName">{{ headerName }}</h2>
+                                    <code v-if="expanded && headerFolderScope"
                                         class="text-[11px] text-text-muted bg-surface px-1.5 py-0.5 rounded">
                                         {{ headerFolderScope }}
                                     </code>
                                 </div>
-                                <div v-if="headerSub" class="text-xs text-text-muted truncate">
+                                <div v-if="expanded && headerSub" class="text-xs text-text-muted truncate">
                                     {{ headerSub }}
                                 </div>
                                 <!-- Agent scope notice — discreet single line, not a banner. -->
@@ -58,14 +58,15 @@
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                         d="M12 8c-1.657 0-3 1.343-3 3s1.343 3 3 3 3-1.343 3-3-1.343-3-3-3zm0 0V4m0 14v3m4-7h3M5 11H2m17.071-6.071l-2.121 2.121M7.05 16.95l-2.121 2.121M19.071 19.071l-2.121-2.121M7.05 7.05L4.929 4.929" />
                                 </svg>
-                                <span>Memory</span>
+                                <span :class="{'sr-only':!expanded}">Memory</span>
                             </button>
 
                             <button v-if="workingFolderOwnerId !== null" @click="toggleWorkingFolder"
                                 title="Working folder files"
                                 class="flex items-center gap-1.5 px-2.5 py-1 rounded text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors cursor-pointer text-sm"
                                 :class="{ '!bg-accent-subtle !text-accent-dark': workingFolderOpen }">
-                                <span>Files</span>
+                                <AppIcon name="folder" />
+                                <span :class="{'sr-only':!expanded}">Files</span>
                             </button>
 
                             <button v-if="selection === 'assistant' && assistantStore.activeAssistant"
@@ -93,6 +94,10 @@
                                 </svg>
                             </button>
 
+                            <button v-if="!expanded" class="icon-control" :aria-label="minimized?'Restore assistant':'Minimize assistant'"
+                                :title="minimized?'Restore assistant':'Minimize assistant'" @click="toggleMinimized">{{ minimized ? '▢' : '−' }}</button>
+                            <IconButton v-if="!expanded && !minimized" icon="split" :label="bottom?'Move assistant to side':'Move assistant below'" @click="switchDock" />
+                            <IconButton icon="maximize" :label="expanded?'Dock assistant':'Expand assistant'" @click="expanded=!expanded;minimized=false;showNavigation=false"/>
                             <button @click="close"
                                 class="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors cursor-pointer"
                                 title="Close (Esc)">
@@ -103,6 +108,9 @@
                             </button>
                         </header>
 
+                        <input v-if="!expanded && !minimized" v-model.number="share" type="range" min="25" max="48"
+                            step="1" aria-label="Assistant panel size" class="h-2 w-24 mx-auto cursor-pointer accent-accent shrink-0" />
+                        <div v-show="!minimized" class="flex flex-col min-h-0 flex-1">
                         <AssistantChat v-if="selection === 'assistant'" />
                         <AgentChat v-else-if="selection === 'agent'" />
                         <div v-else class="flex-1 flex items-center justify-center text-text-muted text-sm">
@@ -113,7 +121,8 @@
                             ref="composerRef"
                             :disabled="composerDisabled"
                             :placeholder="composerPlaceholder"
-                            @send="handleSend" />
+                             :key="selectionKey||'empty'" :conversation="selectionKey" :submit="handleSend" />
+                        </div>
                     </div>
 
                     <MemoryPanel
@@ -142,6 +151,27 @@
 <script setup lang="ts">
 import { getErrorMessage, getResponseError } from '../../utils/errorDetails';
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import AppIcon from '../ui/AppIcon.vue';
+import IconButton from '../ui/IconButton.vue';
+import { workspaceKey } from '../../services/workspaceScope';
+const expanded=ref(false);
+const minimized = ref(false);
+const bottom = ref(false);
+const share = ref(30);
+const placementKey = () => workspaceKey('assistant-dock');
+function toggleMinimized(){
+    minimized.value=!minimized.value;
+    showNavigation.value = memoryOpen.value = workingFolderOpen.value = false;
+}
+function switchDock() {
+    bottom.value=!bottom.value;
+    try { localStorage.setItem(placementKey(),bottom.value?'bottom':'side'); } catch { /* Optional preference */ }
+}
+watch(share,value=>{
+    try { localStorage.setItem(placementKey()+'-share',String(value)); } catch { /* Optional preference */ }
+});
+
+const showNavigation=ref(false);
 import AssistantSidebar from './AssistantSidebar.vue';
 import AssistantChat from './AssistantChat.vue';
 import AssistantComposer from './AssistantComposer.vue';
@@ -192,12 +222,6 @@ const headerName = computed(() => {
     if (selection.value === 'assistant') return assistantStore.activeAssistant?.name || 'Assistant';
     if (selection.value === 'agent') return activeAgent.value?.name || 'Agent';
     return 'Assistant';
-});
-
-const headerIcon = computed(() => {
-    if (selection.value === 'assistant') return assistantStore.activeAssistant?.icon || '◇';
-    if (selection.value === 'agent') return activeAgent.value?.icon || '◇';
-    return '◇';
 });
 
 const headerSub = computed(() => {
@@ -286,10 +310,11 @@ function close() {
 
 function handleSend(text: string) {
     if (selection.value === 'assistant') {
-        assistantStore.sendMessage(text);
+        return assistantStore.sendMessage(text);
     } else if (selection.value === 'agent') {
-        agentStore.sendMessage(text);
+        return agentStore.sendMessage(text);
     }
+    return Promise.resolve(false);
 }
 
 function openAgentEditor(a: Agent | null) {
@@ -298,6 +323,7 @@ function openAgentEditor(a: Agent | null) {
 }
 
 async function selectAssistant(id: number) {
+    showNavigation.value = false;
     selection.value = 'assistant';
     await assistantStore.selectAssistant(id);
     await nextTick();
@@ -305,6 +331,7 @@ async function selectAssistant(id: number) {
 }
 
 async function selectAgent(a: Agent) {
+    showNavigation.value = false;
     selection.value = 'agent';
     await agentStore.selectAgent(a.id);
     await nextTick();
@@ -330,6 +357,7 @@ function onKeydown(e: KeyboardEvent) {
     if (!props.modelValue) return;
     if (e.key === 'Escape') {
         if (agentEditorOpen.value) return;
+        if (showNavigation.value) { showNavigation.value = false; return; }
         if (memoryOpen.value) {
             e.preventDefault();
             memoryOpen.value = false;
@@ -348,7 +376,18 @@ function onKeydown(e: KeyboardEvent) {
 watch(
     () => props.modelValue,
     async (v) => {
+        expanded.value = false;
+        memoryOpen.value = workingFolderOpen.value = false;
+        showNavigation.value = false;
         if (v) {
+            minimized.value=false;
+            bottom.value=!!document.querySelector('.workspace-grid > .tab-row ~ .tab-row') || window.innerWidth<900;
+            try {
+                const preference=localStorage.getItem(placementKey());
+                if (preference) bottom.value=preference==='bottom';
+                const size=Number(localStorage.getItem(placementKey()+'-share'));
+                share.value=size>=25 && size<=48 ? size : 30;
+            } catch { /* Optional preference */ }
             await Promise.all([assistantStore.load(), agentStore.load()]);
             const personal = assistantStore.assistants[0];
             if (personal) {
@@ -366,11 +405,17 @@ watch(
     },
 );
 
+watch([share,()=>props.modelValue],([percent,open])=>{
+    if(open)document.documentElement.style.setProperty('--assistant-share',String(percent));
+    else document.documentElement.style.removeProperty('--assistant-share');
+});
+
 onMounted(() => {
     document.addEventListener('keydown', onKeydown);
 });
 
 onBeforeUnmount(() => {
+    document.documentElement.style.removeProperty('--assistant-share');
     document.removeEventListener('keydown', onKeydown);
 });
 </script>
@@ -384,7 +429,24 @@ onBeforeUnmount(() => {
     display: flex;
 }
 
+.assistant-modal-overlay.docked {
+    inset:56px 0 0 auto; width:var(--assistant-panel-width);border-left:1px solid var(--color-border);box-shadow:-8px 0 24px #0001;
+}
+.docked header { gap:2px; padding:8px; overflow-x:auto; min-height:48px; }
+.docked.minimized header { padding-block:4px; }
+.docked header button { flex-shrink:0; padding-inline:6px; }
+.docked .assistant-modal-container > :first-child:not(.flex-1) {
+    position:absolute;z-index:2;inset:0 auto 0 0;
+}
+.docked .assistant-modal-container > :is(.memory-panel, .working-folder-panel) {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 3;
+    width: 100%;
+    box-shadow: -4px 0 18px #0001;
+}
 .assistant-modal-container {
+    position: relative;
     width: 100%;
     height: 100%;
     background-color: var(--color-surface);

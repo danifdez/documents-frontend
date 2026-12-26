@@ -4,10 +4,10 @@ import { BasePage } from './BasePage';
 export class KnowledgeBasePage extends BasePage {
   get heading() { return this.page.locator('h1', { hasText: 'Knowledge Base' }); }
   get newEntryButton() {
-    return this.page.getByRole('button', { name: 'Nueva entrada', exact: true })
+    return this.page.getByRole('button', { name: 'New entry', exact: true })
       .and(this.page.locator('.btn-primary'));
   }
-  get emptyState() { return this.page.getByText('Sin entradas todavía'); }
+  get emptyState() { return this.page.getByText('No entries yet'); }
 
   async goto() {
     await this.navigateTo('/knowledge-base');
@@ -30,11 +30,11 @@ export class KnowledgeBasePage extends BasePage {
 }
 
 export class KnowledgeEntryPage extends BasePage {
-  get titleInput() { return this.page.getByPlaceholder('Título de la entrada'); }
-  get summaryInput() { return this.page.getByPlaceholder('Resumen breve (opcional)'); }
-  get savedIndicator() { return this.page.getByText('Guardado'); }
-  get addTagButton() { return this.page.locator('button:has-text("Etiqueta")'); }
-  get tagInput() { return this.page.getByPlaceholder('Nueva etiqueta'); }
+  get titleInput() { return this.page.getByPlaceholder('Entry title'); }
+  get summaryInput() { return this.page.getByPlaceholder('Abstract breve (opcional)'); }
+  get savedIndicator() { return this.page.getByText('Saved'); }
+  get addTagButton() { return this.page.locator('button:has-text("Tag")'); }
+  get tagInput() { return this.page.getByPlaceholder('New tag'); }
   get backButton() { return this.page.locator('button:has(path[d="M15 19l-7-7 7-7"])'); }
 
   async expectVisible() {

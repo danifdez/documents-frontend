@@ -40,7 +40,9 @@ export function useCalendarEvents() {
         }
     };
 
+    let rangeRequest = 0;
     const loadEventsByRange = async (start: string, end: string, projectId?: string | number) => {
+        const request = ++rangeRequest;
         isLoading.value = true;
         error.value = null;
         try {
@@ -50,14 +52,15 @@ export function useCalendarEvents() {
                 params.tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
             } catch { /* fallback: server uses its own tz */ }
             const response = await apiClient.get('/calendar-events/range', { params });
-            events.value = response.data;
+            if (request === rangeRequest) events.value = response.data;
             return response.data;
         } catch (err) {
+            if (request !== rangeRequest) return;
             error.value = err;
             events.value = [];
             throw err;
         } finally {
-            isLoading.value = false;
+            if (request === rangeRequest) isLoading.value = false;
         }
     };
 

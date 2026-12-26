@@ -47,6 +47,10 @@ beforeEach(() => {
     return { data: tasks.find((task) => task.id === id) };
   });
   api.delete.mockImplementation(async (url: string) => {
+    if (url.startsWith('/user-tasks/completed/')) {
+      tasks = tasks.filter(task => task.id !== Number(url.split('/').at(-1)));
+      return { data: { deleted: true } };
+    }
     tasks = tasks.filter((task) => url !== `/user-tasks/${task.id}`);
     return { data: {} };
   });
@@ -122,6 +126,20 @@ describe('task list interactions', () => {
     expect(api.patch).toHaveBeenLastCalledWith('/user-tasks/1', { description: null });
   });
 
+  it('requires confirmation and limits removal to the selected project', async () => {
+    const project = { id: 7, name: 'Park' };
+    tasks = [{ ...complete, project }, { ...otherDone, project: { id: 9, name: 'Other' } }, first];
+    const view = render(TaskPanel, { props: { modelValue: false, project } });
+    await view.rerender({ modelValue: true });
+    await fireEvent.click(await screen.findByText('Clear completed'));
+    expect(screen.getByText(/1 completed task from Park/)).toBeTruthy();
+    await fireEvent.click(button('Cancel'));
+    expect(api.delete).not.toHaveBeenCalled();
+    await fireEvent.click(button('Clear completed'));
+    await fireEvent.click(button('Delete completed'));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledExactlyOnceWith('/user-tasks/completed/7/3'));
+  });
+
   it('moves tasks between the pending and completed lists and clears completed tasks only', async () => {
     await openTasks([first, second, complete, otherDone]);
     const input = title(first.title);
@@ -132,9 +150,13 @@ describe('task list interactions', () => {
     await fireEvent.click(reopened);
     expect(api.patch).toHaveBeenLastCalledWith('/user-tasks/1', { status: 'pending' });
     await screen.findByDisplayValue(first.title);
-    await fireEvent.click(button('Clear all'));
+    expect(button('Completed (2)')).toBeTruthy();
+    expect(screen.getByText('2', { selector: 'span' })).toBeTruthy();
+    await fireEvent.click(button('Clear completed'));
+    expect(api.delete).not.toHaveBeenCalled();
+    await fireEvent.click(button('Delete completed'));
     await waitFor(() => expect(api.delete).toHaveBeenCalledTimes(2));
-    expect(api.delete.mock.calls.map(([path]) => path)).toEqual(['/user-tasks/3', '/user-tasks/4']);
+    expect(api.delete.mock.calls.map(([path]) => path)).toEqual(['/user-tasks/completed/workspace/3', '/user-tasks/completed/workspace/4']);
     expect(title(second.title)).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: /Completed/ })).toBeNull());
   });

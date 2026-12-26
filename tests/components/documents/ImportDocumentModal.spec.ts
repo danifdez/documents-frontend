@@ -13,7 +13,7 @@ const open = vi.fn();
 const upload = vi.fn();
 const fetch = vi.fn();
 const button = (name: string) => screen.getByRole('button', { name });
-const dropTarget = () => screen.getByText('Click to select documents');
+const dropTarget = () => screen.getByText('Choose files or drop them here');
 const select = () => fireEvent.click(dropTarget());
 const file = (name: string) => new File(['%PDF-1.5'], name, { type: 'application/pdf' });
 const desktopPath = (name: string) => ({ path: '/test/files/' + name, name });
@@ -50,19 +50,19 @@ describe('document imports', () => {
     upload.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ resourceId: 62 });
     vi.stubGlobal('electronAPI', { openMultipleFileDialog: open, uploadDocument: upload });
     const view = dialog();
-    expect((button('Import Documents') as HTMLButtonElement).disabled).toBe(true);
+    expect((button('Import resources') as HTMLButtonElement).disabled).toBe(true);
     await select();
     await select();
-    expect(screen.getByRole('heading', { name: 'Selected Documents (3)' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Selected files (3)' })).toBeTruthy();
     const row = screen.getByText(remove.name).parentElement!.parentElement!;
     await fireEvent.click(within(row).getByTitle('Remove file'));
     expect(screen.queryByText(remove.name)).toBeNull();
-    await fireEvent.click(button('Import Documents'));
-    expect(await screen.findByText(/Processing documents.*1\/2/)).toBeTruthy();
-    expect(upload.mock.calls).toEqual([['12', one.path], ['12', two.path]]);
+    await fireEvent.click(button('Import resources'));
+    expect(await screen.findByText(/Processing resources.*1\/2/)).toBeTruthy();
+    expect(upload.mock.calls).toEqual([['12', one.path, '14'], ['12', two.path, '14']]);
     expect(fetch).not.toHaveBeenCalled();
     pending.resolve({ resourceId: 61 });
-    await waitFor(() => expect(notification.success).toHaveBeenCalledWith('2 of 2 documents imported successfully'));
+    await waitFor(() => expect(notification.success).toHaveBeenCalledWith('2 of 2 resources imported successfully'));
     expect(view.emitted()['documents:imported']).toEqual([[]]);
     expect(view.emitted()['update:modelValue']).toEqual([[false]]);
   });
@@ -77,10 +77,10 @@ describe('document imports', () => {
     vi.stubGlobal('electronAPI', { openMultipleFileDialog: open, uploadDocument: upload });
     const view = dialog('', '');
     await select();
-    await fireEvent.click(button('Import Documents'));
+    await fireEvent.click(button('Import resources'));
     expect(upload).toHaveBeenCalledWith(null, good.path);
-    await waitFor(() => expect(notification.warning).toHaveBeenCalledWith('2 documents could not be imported'));
-    expect(notification.success).toHaveBeenCalledWith('1 of 3 documents imported successfully');
+    await waitFor(() => expect(notification.warning).toHaveBeenCalledWith('2 resources could not be imported'));
+    expect(notification.success).toHaveBeenCalledWith('1 of 3 resources imported successfully');
     expect(notification.error).toHaveBeenCalledWith('Failed to import: Denied.pdf', { title: 'Unsupported format' });
     expect(notification.error).toHaveBeenCalledWith('Error importing document: Missing.pdf', { title: 'File disappeared' });
     expect(view.emitted()['documents:imported']).toEqual([[]]);
@@ -95,7 +95,7 @@ describe('document imports', () => {
     expect(screen.getByText('Drop files here')).toBeTruthy();
     await fireEvent.drop(target, { dataTransfer });
     expect(screen.getByText('register.pdf')).toBeTruthy();
-    await fireEvent.click(button('Import Documents'));
+    await fireEvent.click(button('Import resources'));
     const [url, options] = fetch.mock.calls[0] as [string, { method: string; headers: Record<string, string>; body: FormData }];
     expect(url).toBe('https://workspace.example/resources/upload');
     expect(options.method).toBe('POST');
@@ -110,13 +110,13 @@ describe('document imports', () => {
   it('uses the browser file picker when the desktop dialog is unavailable and reports an HTTP failure', async () => {
     fetch.mockResolvedValueOnce({ ok: false, status: 413 });
     dialog('', '');
-    const input = screen.getByLabelText('Select Documents') as HTMLInputElement;
+    const input = screen.getByLabelText('Select files') as HTMLInputElement;
     const clicked = vi.spyOn(input, 'click').mockImplementation(() => {});
     await select();
     expect(clicked).toHaveBeenCalledOnce();
     await fireEvent.change(input, { target: { files: [file('Oversized.pdf')] } });
-    await fireEvent.click(button('Import Documents'));
-    await waitFor(() => expect(notification.warning).toHaveBeenCalledWith('1 documents could not be imported'));
+    await fireEvent.click(button('Import resources'));
+    await waitFor(() => expect(notification.warning).toHaveBeenCalledWith('1 resources could not be imported'));
     expect(notification.error).toHaveBeenCalledWith('Failed to import: Oversized.pdf', { title: 'Upload failed with status 413' });
     const { body } = fetch.mock.calls[0][1] as { body: FormData };
     expect(body.has('projectId')).toBe(false);
@@ -128,8 +128,8 @@ describe('document imports', () => {
     vi.stubGlobal('electronAPI', { openMultipleFileDialog: open, uploadDocument: upload });
     const view = dialog();
     await select();
-    await waitFor(() => expect(notification.error).toHaveBeenCalledWith('Error selecting documents', {
-      title: 'There was a problem selecting documents',
+    await waitFor(() => expect(notification.error).toHaveBeenCalledWith('Error selecting resources', {
+      title: 'There was a problem selecting resources',
     }));
     await fireEvent.click(button('Cancel'));
     expect(view.emitted()['update:modelValue']).toEqual([[false]]);

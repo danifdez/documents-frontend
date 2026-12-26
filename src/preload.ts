@@ -1,7 +1,7 @@
 // See the Electron documentation for details on how to use preload scripts:
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
 
-import type { OfflineEntity } from './types/offline';
+import type { OfflineEntity, OfflinePendingChange } from './types/offline';
 import { contextBridge, ipcRenderer } from 'electron';
 import { attachEvaluationRelay } from './evaluation-relay';
 import { IpcChannels, IpcEvents } from './ipc/channels';
@@ -84,7 +84,7 @@ const shellOps: ShellOpsBridge = {
 contextBridge.exposeInMainWorld('shellOps', shellOps);
 
 const electronAPI: ElectronAPI = {
-    uploadDocument: (idProject, filePath) => ipcRenderer.invoke(IpcChannels.document.upload, idProject, filePath),
+    uploadDocument: (...args) => ipcRenderer.invoke(IpcChannels.document.upload, ...args),
     openMultipleFileDialog: () => ipcRenderer.invoke(IpcChannels.document.openMultipleFileDialog),
     getSettings: () => ipcRenderer.invoke(IpcChannels.settings.get),
     setSettings: settings => ipcRenderer.invoke(IpcChannels.settings.set, settings),
@@ -126,8 +126,11 @@ const electronAPI: ElectronAPI = {
     standaloneGetFeatures: () => ipcRenderer.invoke(IpcChannels.standalone.getFeatures),
     standaloneSetFeatures: (features: Record<string, boolean>) =>
         ipcRenderer.invoke(IpcChannels.standalone.setFeatures, features),
-    onStandaloneDownloadProgress: callback =>
-        ipcRenderer.on(IpcEvents.standalone.downloadProgress, (_event, progress) => callback(progress)),
+    onStandaloneDownloadProgress: callback => {
+        const listener = (_event: Electron.IpcRendererEvent, progress: Parameters<typeof callback>[0]) => callback(progress);
+        ipcRenderer.on(IpcEvents.standalone.downloadProgress, listener);
+        return () => { ipcRenderer.removeListener(IpcEvents.standalone.downloadProgress, listener); };
+    },
 
     // Offline filesystem storage
     offlinePutItem: (wsId: string, type: string, id: number, data: OfflineEntity, syncedAt: string, parentType?: string, parentId?: number) =>
@@ -152,6 +155,8 @@ const electronAPI: ElectronAPI = {
         ipcRenderer.invoke(IpcChannels.offline.getPendingChanges, wsId),
     offlineCountPendingChanges: (wsId: string) =>
         ipcRenderer.invoke(IpcChannels.offline.countPendingChanges, wsId),
+    offlineAcknowledgeChanges: (wsId: string, changes: OfflinePendingChange[], rejected?:OfflinePendingChange[]) =>
+        ipcRenderer.invoke(IpcChannels.offline.acknowledgeChanges, wsId, changes, rejected),
     offlineClearPendingChanges: (wsId: string) =>
         ipcRenderer.invoke(IpcChannels.offline.clearPendingChanges, wsId),
     offlineGetManifest: (wsId: string) =>

@@ -25,6 +25,7 @@ export function useExport() {
 
     // An empty projectIds array means "export all projects".
     const exportProjects = async (projectIds: number[]) => {
+        if (exporting.value) return;
         exporting.value = true;
         exportError.value = '';
         exportSuccess.value = false;
@@ -34,6 +35,7 @@ export function useExport() {
                 responseType: 'blob',
             });
 
+            if (!(response.data instanceof Blob) || !response.data.size) throw new Error('Empty archive');
             const contentDisposition = response.headers['content-disposition'];
             let filename = 'export.zip';
             if (contentDisposition) {
@@ -41,7 +43,7 @@ export function useExport() {
                 if (match) filename = match[1];
             }
 
-            const url = window.URL.createObjectURL(new Blob([response.data]));
+            const url = window.URL.createObjectURL(response.data);
             const link = document.createElement('a');
             link.href = url;
             link.download = filename;

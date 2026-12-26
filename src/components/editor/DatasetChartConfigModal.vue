@@ -2,8 +2,8 @@
     <Teleport to="body">
         <Transition name="modal">
             <div v-if="modelValue"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-                <div class="bg-surface-elevated rounded-xl shadow-2xl shadow-black/10 border border-border max-w-lg w-full mx-4 overflow-hidden">
+                class="fixed inset-0 z-50 flex" @keydown.esc="close" @click.self="close">
+                <div class="tool-surface fixed bg-surface-elevated overflow-y-auto">
                     <div class="px-6 py-4 border-b border-border-light">
                         <h3 class="text-base font-semibold text-text-primary tracking-tight">Insert Dataset Chart</h3>
                         <p class="text-xs text-text-muted mt-0.5">Embed a saved chart that updates with live data</p>

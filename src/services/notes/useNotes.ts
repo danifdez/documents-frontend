@@ -88,6 +88,9 @@ export function useNotes() {
     const updateNote = async (id: string | number, data: Partial<Note>) => {
         try {
             const response = await apiClient.patch(`/notes/${id}`, data);
+            notes.value = notes.value.map(item => item.id === Number(id)
+                ? { ...item, ...data, updatedAt: response.data?.updatedAt || new Date().toISOString() }
+                : item);
             notesRevision.value++;
             return response.data;
         } catch (err) {

@@ -40,13 +40,14 @@
         :points="`1,${svgSize.h*0.25} ${svgSize.w*0.6},${svgSize.h*0.25} ${svgSize.w*0.6},1 ${svgSize.w-1},${svgSize.h/2} ${svgSize.w*0.6},${svgSize.h-1} ${svgSize.w*0.6},${svgSize.h*0.75} 1,${svgSize.h*0.75}`"
         :fill="fillColor" :stroke="strokeColor" :stroke-width="strokeWidth" :stroke-dasharray="strokeDasharray" />
     </svg>
-    <div v-if="node.data.label" class="absolute text-xs text-text-primary text-center px-2 pointer-events-none">
+    <div v-if="node.data.label" :style="{ color: node.data.textColor || nodeTextColor(fillColor) }" class="absolute text-xs text-text-primary text-center px-2 pointer-events-none">
       {{ node.data.label }}
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { nodeTextColor } from '../nodeTextColor';
 import type { CanvasNodeData } from '../../../types/canvas';
 import { computed } from 'vue';
 import { Handle, Position, useNode } from '@vue-flow/core';

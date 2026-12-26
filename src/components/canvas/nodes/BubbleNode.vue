@@ -12,20 +12,21 @@
       <div v-if="!isEditing"
         class="whitespace-pre-wrap cursor-text text-center w-full truncate"
         :class="[fontSizeClass, node.data.bold ? 'font-semibold' : '']"
-        :style="{ color: node.data.textColor || '#1E3A5F' }"
+        :style="{ color: node.data.textColor || nodeTextColor(node.data.color) || '#1E3A5F' }"
         @dblclick="startEditing">
         {{ node.data.text || 'Double-click...' }}
       </div>
       <textarea aria-label="Speech bubble text" v-else ref="textareaRef" v-model="editText"
         class="w-full h-full bg-transparent border-0 outline-none resize-none text-center nowheel nodrag"
         :class="[fontSizeClass, node.data.bold ? 'font-semibold' : '']"
-        :style="{ color: node.data.textColor || '#1E3A5F' }"
+        :style="{ color: node.data.textColor || nodeTextColor(node.data.color) || '#1E3A5F' }"
         @blur="finishEditing" @keydown.escape="finishEditing" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { nodeTextColor } from '../nodeTextColor';
 import type { CanvasNodeData } from '../../../types/canvas';
 import { ref, computed, nextTick, watch } from 'vue';
 import { Handle, Position, useNode } from '@vue-flow/core';

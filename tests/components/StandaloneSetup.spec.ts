@@ -119,8 +119,8 @@ describe('first-run local installation', () => {
     await fireEvent.click(button('Install'));
     expect(await screen.findByText('Port occupied')).toBeTruthy();
     expect(view.emitted().done).toBeUndefined();
-    await fireEvent.click(button('Back'));
-    await fireEvent.click(button('Install'));
+    await fireEvent.click(button('Retry'));
+    expect(bridge.standaloneInstallProfile).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(view.emitted().done).toEqual([[]]));
     expect(bridge.addWorkspace).toHaveBeenCalledOnce();
     expect(bridge.standaloneStart).toHaveBeenCalledTimes(2);

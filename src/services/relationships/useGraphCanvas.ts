@@ -71,9 +71,28 @@ export function useGraphCanvas({ getEntities, getRelationships, getNodeColor }: 
         zoomToFit();
     };
 
+    const keyboardLabel = ref('');
     // Esc to clear selection and focus
     const onKeyDown = (e: KeyboardEvent) => {
+        if (e.target === canvasRef.value && nodes.length) {
+            if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) {
+                e.preventDefault();
+                const step = ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 1;
+                const index = ((selectedNodeIdx.value ?? (step > 0 ? -1 : 0)) + step + nodes.length) % nodes.length;
+                clearSelection();
+                selectedNodeIdx.value = index;
+                keyboardLabel.value = nodes[index].name;
+                drawFrame();
+                return;
+            }
+            if (e.key === 'Enter' && selectedNodeIdx.value !== null) {
+                e.preventDefault();
+                toggleNodeFocus(selectedNodeIdx.value);
+                return;
+            }
+        }
         if (e.key === 'Escape') {
+            keyboardLabel.value = '';
             if (focusedNodeIdx.value !== null) {
                 focusedNodeIdx.value = null;
                 activeEntityIds.value = null;
@@ -85,6 +104,7 @@ export function useGraphCanvas({ getEntities, getRelationships, getNodeColor }: 
 
     // Used when filters change: reset without redrawing (a rebuild follows)
     const clearSelection = () => {
+        keyboardLabel.value = '';
         selectedNodeIdx.value = null;
         focusedNodeIdx.value = null;
         activeEntityIds.value = null;
@@ -124,6 +144,7 @@ export function useGraphCanvas({ getEntities, getRelationships, getNodeColor }: 
     };
 
     const onMouseDown = (e: MouseEvent) => {
+        keyboardLabel.value = '';
         didDrag = false;
         const { gx, gy } = screenToGraph(e.clientX, e.clientY);
         const node = findNodeAt(nodes, gx, gy);
@@ -199,7 +220,10 @@ export function useGraphCanvas({ getEntities, getRelationships, getNodeColor }: 
             drawFrame();
             return;
         }
-        const nodeIdx = nodes.indexOf(node);
+        toggleNodeFocus(nodes.indexOf(node));
+    };
+
+    const toggleNodeFocus = (nodeIdx: number) => {
         // If already focused on this node, unfocus
         if (focusedNodeIdx.value === nodeIdx) {
             focusedNodeIdx.value = null;
@@ -233,6 +257,7 @@ export function useGraphCanvas({ getEntities, getRelationships, getNodeColor }: 
     };
 
     return {
+        keyboardLabel,
         canvasRef,
         zoom,
         activeEntityIds,

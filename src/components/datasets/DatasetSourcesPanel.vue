@@ -72,6 +72,10 @@
             </div>
         </div>
 
+        <p v-if="sourceMode !== 'manual'" class="mt-3 text-xs text-text-secondary">
+            {{ dataset.schema.filter(field => field.description?.trim()).length }} of {{ dataset.schema.length }} fields have extraction instructions.
+            Fields without descriptions are skipped. Sources without readable text need a transcript or extracted text.
+        </p>
         <!-- Warning if extraction has already run -->
         <div v-if="hasRunExtraction && isDirty"
             class="px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">
@@ -87,48 +91,43 @@
         </div>
 
         <!-- Resource picker modal -->
-        <Teleport to="body">
-            <Transition name="modal">
-                <div v-if="showPicker" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-                    <div class="bg-surface-elevated rounded-xl shadow-2xl border border-border max-w-lg w-full mx-4 overflow-hidden flex flex-col" style="max-height: 80vh;">
-                        <div class="px-5 py-3 border-b border-border-light">
-                            <h3 class="text-sm font-semibold text-text-primary">Select resources</h3>
-                        </div>
-                        <div class="px-5 py-3 border-b border-border-light">
-                            <input aria-label="Search source resources by title" v-model="pickerSearch" type="text" placeholder="Search by title..."
-                                class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent" />
-                        </div>
-                        <div class="flex-1 overflow-y-auto divide-y divide-border-light">
-                            <label v-for="r in filteredPickerResources" :key="r.id"
-                                class="flex items-center gap-3 px-5 py-2.5 hover:bg-surface-hover cursor-pointer">
-                                <input type="checkbox" :value="r.id" v-model="pickerSelection" />
-                                <div class="flex-1 min-w-0">
-                                    <div class="text-sm text-text-primary truncate">{{ r.title || r.name || `Resource ${r.id}` }}</div>
-                                    <div class="text-[10px] text-text-muted truncate">{{ r.mimeType || 'unknown type' }}</div>
-                                </div>
-                            </label>
-                            <div v-if="filteredPickerResources.length === 0" class="px-5 py-6 text-center text-xs text-text-muted">
-                                No resources match.
-                            </div>
-                        </div>
-                        <div class="px-5 py-3 border-t border-border-light flex justify-end gap-2">
-                            <button type="button" @click="showPicker = false"
-                                class="px-3 py-1.5 text-xs font-medium text-text-secondary border border-border rounded-lg hover:bg-surface-hover cursor-pointer">
-                                Cancel
-                            </button>
-                            <button type="button" @click="addPickedResources"
-                                class="px-3 py-1.5 text-xs font-medium bg-accent text-white rounded-lg hover:bg-accent-dark cursor-pointer">
-                                Add selected
-                            </button>
-                        </div>
+        <WorkspaceDialog v-if="showPicker" label="Select resources" compact @close="showPicker = false">
+            <div class="workflow-header px-5 py-3 border-b border-border-light">
+                <h3 class="text-sm font-semibold text-text-primary">Select resources</h3>
+            </div>
+            <div class="px-5 py-3 border-b border-border-light">
+                <input aria-label="Search source resources by title" v-model="pickerSearch" type="text" placeholder="Search by title..."
+                    class="block w-full rounded-lg bg-surface border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent" />
+            </div>
+            <div class="workflow-fields flex-1 overflow-y-auto divide-y divide-border-light">
+                <label v-for="r in filteredPickerResources" :key="r.id"
+                    class="flex items-center gap-3 px-5 py-2.5 hover:bg-surface-hover cursor-pointer">
+                    <input type="checkbox" :value="r.id" v-model="pickerSelection" />
+                    <div class="flex-1 min-w-0">
+                        <div class="text-sm text-text-primary truncate">{{ r.title || r.name || `Resource ${r.id}` }}</div>
+                        <div class="text-[10px] text-text-muted truncate">{{ r.mimeType || 'unknown type' }}</div>
                     </div>
+                </label>
+                <div v-if="filteredPickerResources.length === 0" class="px-5 py-6 text-center text-xs text-text-muted">
+                    No resources match.
                 </div>
-            </Transition>
-        </Teleport>
+            </div>
+            <div class="workflow-footer px-5 py-3 border-t border-border-light flex justify-end gap-2">
+                <button type="button" @click="showPicker = false"
+                    class="px-3 py-1.5 text-xs font-medium text-text-secondary border border-border rounded-lg hover:bg-surface-hover cursor-pointer">
+                    Cancel
+                </button>
+                <button type="button" @click="addPickedResources"
+                    class="px-3 py-1.5 text-xs font-medium bg-accent text-white rounded-lg hover:bg-accent-dark cursor-pointer">
+                    Add selected
+                </button>
+            </div>
+        </WorkspaceDialog>
     </div>
 </template>
 
 <script setup lang="ts">
+import WorkspaceDialog from '../ui/WorkspaceDialog.vue';
 import { ref, computed, watch, onMounted } from 'vue';
 import { useDatasets, type Dataset, type DatasetSourceMode } from '../../services/datasets/useDatasets';
 import { useResourceList } from '../../services/resources/useResourceList';
@@ -179,13 +178,14 @@ const resourceTitle = (id: number): string => {
 const matchesMime = (mime: string | undefined, filters: string[]): boolean => {
     if (!filters.length) return true;
     if (!mime) return false;
-    return filters.some((f) => f.endsWith('/') ? mime.startsWith(f) : mime === f);
+    const type = mime.split(';', 1)[0].trim().toLowerCase();
+    return filters.some((f) => f.endsWith('/') ? type.startsWith(f) : type === f);
 };
 
 const rowEstimate = computed(() => {
     if (!canUseProjectMode.value) return '';
     const filtered = projectResources.value.filter((r) => matchesMime(r.mimeType, resourceTypeFilter.value));
-    return `This will create ${filtered.length} row${filtered.length === 1 ? '' : 's'} when extraction runs.`;
+    return filtered.length + (filtered.length === 1 ? ' matching source' : ' matching sources') + '. Existing rows will be reused.';
 });
 
 const initial = {

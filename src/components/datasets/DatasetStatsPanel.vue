@@ -99,7 +99,13 @@
 
         <!-- Results -->
         <template v-if="showResults && result && !result.error">
-            <!-- Stats summary (hide uniqueCount) -->
+            <p v-if="result.operation === 'distribution' && result.stats?.omittedCategories" class="text-xs text-text-secondary" role="status">
+                Showing {{ result.tableData?.labels?.length }} of {{ result.stats.uniqueCount }} categories.
+                Percentages include all {{ result.nonNullCount }} non-empty values.
+            </p>
+            <p v-if="result.operation === 'time-series' && result.tableData?.values?.includes(null)" class="text-xs text-text-secondary" role="status">
+                Gaps indicate periods without observations.
+            </p>
             <div v-if="result.stats" class="flex flex-wrap gap-3 shrink-0">
                 <div v-for="(val, key) in result.stats" :key="key" v-show="key !== 'uniqueCount'"
                     class="px-3 py-2 rounded-lg bg-surface-elevated border border-border">
@@ -186,6 +192,9 @@
                                 <th scope="row" class="px-3 py-1.5 text-left font-normal text-text-primary">{{ label }}</th>
                                 <td class="px-3 py-1.5 text-right text-text-secondary font-mono">
                                     {{ formatTableValue(result.tableData.values[i]) }}
+                                    <small v-if="result.operation === 'distribution' && result.chartType === 'bar' && result.nonNullCount">
+                                        ({{ (100 * Number(result.tableData.values[i]) / result.nonNullCount).toFixed(1) }}%)
+                                    </small>
                                 </td>
                             </tr>
                         </tbody>
@@ -212,6 +221,7 @@
 </template>
 
 <script setup lang="ts">
+import { analysisCsv } from '../../services/datasets/analysisCsv';
 import type {
     DatasetAnalysisParameters,
     StatsResult,
@@ -220,13 +230,13 @@ import type {
 } from '../../services/datasets/useDatasets';
 import { useId, ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import { seriesConfiguration } from '../../services/datasets/chartConfiguration';
-import { Chart, registerables } from 'chart.js';
+import { Chart } from './chartTheme';
 import {
     formatDatasetValue as formatValue,
     formatDatasetLabel as formatLabel,
 } from '../../services/datasets/datasetFormatter';
 
-Chart.register(...registerables);
+
 
 const formId = useId();
 
@@ -399,21 +409,7 @@ const formatTableValue = (value: unknown) =>
 
 const exportCsv = () => {
     if (!props.result?.tableData) return;
-    const td = props.result.tableData;
-    let csv = '';
-
-    if (td.labels && td.values) {
-        csv = 'Label,Value\n';
-        td.labels.forEach((l: string, i: number) => {
-            csv += `"${l}",${td.values[i]}\n`;
-        });
-    } else if (td.columns && td.rows) {
-        csv = td.columns.join(',') + '\n';
-        td.rows.forEach(row => {
-            csv += (Array.isArray(row) ? row : [row]).map(v => `"${v}"`).join(',') + '\n';
-        });
-    }
-
+    const csv = analysisCsv(props.result.tableData);
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

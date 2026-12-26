@@ -10,7 +10,8 @@
                 <button v-if="viewMode === 'graph'" @click="zoomToFit" class="px-2 py-1 rounded text-xs bg-surface-elevated text-text-secondary hover:text-text-primary" title="Fit to view">
                     <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>
                 </button>
-                <button @click="showAddModal = true" class="px-3 py-1 rounded text-xs font-medium bg-accent text-white hover:opacity-90">Add Relationship</button>
+                <button v-if="relationships.length" @click="extractOpen = true" class="btn-secondary">Extract</button>
+                <button @click="dialog = {mode:'create'}" class="px-3 py-1 rounded text-xs font-medium bg-accent text-white hover:opacity-90">Add Relationship</button>
                 <button @click="refresh" :disabled="isLoading" class="px-3 py-1 rounded text-xs font-medium bg-surface-elevated text-text-secondary hover:text-text-primary">Refresh</button>
             </div>
         </div>
@@ -24,8 +25,8 @@
         <div v-else-if="relationships.length === 0" class="flex-1 flex items-center justify-center">
             <div class="text-center">
                 <div class="text-sm text-text-muted mb-2">No relationships found</div>
-                <button @click="extract" :disabled="extracting" class="px-3 py-1 rounded text-xs font-medium bg-accent text-white hover:opacity-90">
-                    {{ extracting ? 'Extracting...' : 'Extract Relationships' }}
+                <button @click="extractOpen = true" class="px-3 py-1 rounded text-xs font-medium bg-accent text-white hover:opacity-90">
+                    Extract Relationships
                 </button>
             </div>
         </div>
@@ -63,45 +64,38 @@
                         <td class="px-4 py-2"><span class="px-2 py-0.5 rounded bg-surface-elevated text-xs font-mono">{{ rel.predicate }}</span></td>
                         <td class="px-4 py-2"><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full" :style="{ backgroundColor: getEntityColor(getEntityType(rel.target)) }"></span>{{ getEntityName(rel.target) }}</span></td>
                         <td class="px-4 py-2 text-text-muted">{{ Math.round((rel.confidence || 0) * 100) }}%</td>
-                        <td class="px-4 py-2 text-right"><button @click="handleDelete(rel)" class="text-xs text-red-500 hover:text-red-700">Delete</button></td>
+                        <td class="px-4 py-2 text-right whitespace-nowrap">
+                            <button @click="dialog={mode:'edit',relationship:rel}" class="text-xs text-accent mr-3">Edit</button>
+                            <button @click="dialog={mode:'delete',relationship:rel}" class="text-xs text-red-500">Delete</button>
+                        </td>
                     </tr>
                 </tbody>
             </table>
         </div>
 
-        <!-- Add modal -->
-        <div v-if="showAddModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50" @click.self="showAddModal = false"
-            @keydown.esc.stop="showAddModal = false">
-            <div class="bg-surface rounded-lg shadow-xl p-6 w-96 max-w-[90vw]">
-                <h3 class="text-sm font-semibold mb-4">Add Relationship</h3>
-                <div class="space-y-3">
-                    <div><label :for="`${formId}-subject-id`" class="block text-xs text-text-secondary mb-1">Subject</label><select :id="`${formId}-subject-id`" v-model="newRel.subjectId" class="w-full px-3 py-1.5 rounded border border-border bg-surface text-sm"><option v-for="e in entities" :key="e.id" :value="e.id">{{ e.name }} ({{ e.type }})</option></select></div>
-                    <div><label :for="`${formId}-predicate`" class="block text-xs text-text-secondary mb-1">Predicate</label><input :id="`${formId}-predicate`" v-model="newRel.predicate" type="text" placeholder="e.g. works_for" class="w-full px-3 py-1.5 rounded border border-border bg-surface text-sm" /></div>
-                    <div><label :for="`${formId}-object-id`" class="block text-xs text-text-secondary mb-1">Object</label><select :id="`${formId}-object-id`" v-model="newRel.objectId" class="w-full px-3 py-1.5 rounded border border-border bg-surface text-sm"><option v-for="e in entities" :key="e.id" :value="e.id">{{ e.name }} ({{ e.type }})</option></select></div>
-                </div>
-                <div class="flex justify-end gap-2 mt-4">
-                    <button @click="showAddModal = false" class="px-3 py-1.5 rounded text-xs bg-surface-elevated text-text-secondary">Cancel</button>
-                    <button @click="handleCreate" :disabled="!newRel.subjectId || !newRel.predicate || !newRel.objectId" class="px-3 py-1.5 rounded text-xs bg-accent text-white disabled:opacity-50">Add</button>
-                </div>
-            </div>
-        </div>
+        <ExtractRelationships v-if="extractOpen" single :key="resourceId"
+          :resources="[{ id: resourceId, name: resourceName || 'Current resource' }]"
+          :relationships="relationships" @close="extractOpen = false" />
+        <RelationshipDialog v-if="dialog" v-bind="dialog" :entities="entities" :resource-id="resourceId"
+          @close="dialog=undefined" @saved="dialog=undefined;refresh()" />
     </div>
 </template>
 
 <script setup lang="ts">
-import { useId, ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import ExtractRelationships from '../relationships/ExtractRelationships.vue';
+import RelationshipDialog from '../relationships/RelationshipDialog.vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRelationships, type Relationship } from '../../services/relationships/useRelationships';
 
-const formId = useId();
 
-const props = defineProps<{ resourceId: number; projectId?: number }>();
-const { isLoading, data, fetchByResource, createRelationship, deleteRelationship, extractRelationships } = useRelationships();
+
+const props = defineProps<{ resourceId: number; resourceName?: string; projectId?: number }>();
+const { isLoading, data, fetchByResource, onExtractionComplete } = useRelationships();
 
 const viewMode = ref<'graph' | 'table'>('graph');
-const showAddModal = ref(false);
-const extracting = ref(false);
+const dialog=ref<{mode:'create'|'edit'|'delete';relationship?:Relationship}>();
+const extractOpen = ref(false);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
-const newRel = ref({ subjectId: 0, predicate: '', objectId: 0 });
 
 const entities = computed(() => data.value.entities);
 const relationships = computed(() => data.value.relationships);
@@ -123,18 +117,10 @@ const refresh = async () => {
     if (viewMode.value === 'graph') nextTick(buildGraph);
 };
 
-const extract = async () => { extracting.value = true; await extractRelationships(props.resourceId); extracting.value = false; await refresh(); };
-
-const handleCreate = async () => {
-    if (!newRel.value.subjectId || !newRel.value.predicate || !newRel.value.objectId) return;
-    await createRelationship({ subjectId: newRel.value.subjectId, predicate: newRel.value.predicate, objectId: newRel.value.objectId, resourceId: props.resourceId });
-    showAddModal.value = false; newRel.value = { subjectId: 0, predicate: '', objectId: 0 }; await refresh();
-};
-
-const handleDelete = async (rel: Relationship) => {
-    await deleteRelationship({ subjectId: Number(rel.source), predicate: rel.predicate, objectId: Number(rel.target), resourceId: props.resourceId });
-    await refresh();
-};
+const stopListening = onExtractionComplete((id) => {
+    if (props.resourceId === id) void refresh();
+});
+onBeforeUnmount(stopListening);
 
 // --- Camera ---
 const zoom = ref(1);

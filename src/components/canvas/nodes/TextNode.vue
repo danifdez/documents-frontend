@@ -12,20 +12,21 @@
       <div v-if="!isEditing"
         class="whitespace-pre-wrap cursor-text text-text-primary w-full"
         :class="fontSizeClass"
-        :style="{ textAlign: node.data.align || 'left' }"
+        :style="{ color: node.data.textColor || nodeTextColor(node.data.color), textAlign: node.data.align || 'left' }"
         @dblclick="startEditing">
         {{ node.data.text || 'Double-click to edit...' }}
       </div>
       <textarea aria-label="Text node content" v-else ref="textareaRef" v-model="editText"
         class="w-full h-full text-text-primary bg-transparent border-0 outline-none resize-none nowheel nodrag"
         :class="fontSizeClass"
-        :style="{ textAlign: node.data.align || 'left' }"
+        :style="{ color: node.data.textColor || nodeTextColor(node.data.color), textAlign: node.data.align || 'left' }"
         @blur="finishEditing" @keydown.escape="finishEditing" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { nodeTextColor } from '../nodeTextColor';
 import type { CanvasNodeData } from '../../../types/canvas';
 import { ref, computed, nextTick, watch } from 'vue';
 import { Handle, Position, useNode } from '@vue-flow/core';

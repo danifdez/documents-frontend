@@ -42,6 +42,17 @@ afterEach(() => {
 });
 
 describe('editor reference popover', () => {
+  it('keeps the original citation when its entry is unavailable', async () => {
+    openReference({ getEntries: () => [] });
+    await fireEvent.click(await screen.findByText('[5]'));
+    expect(screen.getByRole('status').textContent).toContain('Bibliography entry unavailable');
+    expect(screen.queryByText('Format:')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Go to entry' })).toBeNull();
+    await fireEvent.click(button('Close reference'));
+    expect(screen.getByText('[5]')).toBeTruthy();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('formats a bibliography badge, shows metadata, and updates both the style and stored label', async () => {
     const view = openReference();
     const badge = await screen.findByText('[5]');
@@ -148,7 +159,7 @@ describe('editor reference popover', () => {
     expect(screen.getByText('Loading...')).toBeTruthy();
     request.reject(new Error('temporary offline'));
     expect(await screen.findByText('Could not load information.')).toBeTruthy();
-    await fireEvent.click(button('×'));
+    await fireEvent.click(button('Close reference'));
     response = { name: 'Available again' };
     await fireEvent.click(badge);
     expect(await screen.findByText('Available again')).toBeTruthy();

@@ -1,13 +1,10 @@
 <template>
-    <Teleport to="body">
-        <Transition name="modal">
-            <div v-if="isOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-                <div class="bg-surface-elevated rounded-xl shadow-2xl border border-border max-w-2xl w-full mx-4 overflow-hidden flex flex-col" style="max-height: 85vh;">
-                    <div class="px-5 py-3 border-b border-border-light flex items-center justify-between">
+    <WorkspaceDialog v-if="isOpen" label="Suggested columns" @close="emit('close')">
+        <div class="workflow-header px-5 py-3 border-b border-border-light flex items-center justify-between">
                         <h3 class="text-sm font-semibold text-text-primary">Suggested columns</h3>
                         <span class="text-xs text-text-muted">{{ suggestions.length }} proposed</span>
                     </div>
-                    <div class="flex-1 overflow-y-auto divide-y divide-border-light">
+                    <div class="workflow-fields flex-1 overflow-y-auto divide-y divide-border-light">
                         <div v-if="suggestions.length === 0" class="px-5 py-8 text-center text-sm text-text-muted">
                             No suggestions returned.
                         </div>
@@ -38,7 +35,7 @@
                             </div>
                         </label>
                     </div>
-                    <div class="px-5 py-3 border-t border-border-light flex justify-end gap-2">
+                    <div class="workflow-footer px-5 py-3 border-t border-border-light flex justify-end gap-2">
                         <button type="button" @click="emit('close')"
                             class="px-3 py-1.5 text-xs font-medium text-text-secondary border border-border rounded-lg hover:bg-surface-hover cursor-pointer">
                             Cancel
@@ -48,13 +45,11 @@
                             Add {{ selectedKeys.length }} column{{ selectedKeys.length === 1 ? '' : 's' }}
                         </button>
                     </div>
-                </div>
-            </div>
-        </Transition>
-    </Teleport>
+    </WorkspaceDialog>
 </template>
 
 <script setup lang="ts">
+import WorkspaceDialog from '../ui/WorkspaceDialog.vue';
 import { ref, watch } from 'vue';
 import type { DatasetField } from '../../services/datasets/useDatasets';
 

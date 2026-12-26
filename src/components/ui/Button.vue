@@ -1,7 +1,7 @@
 <template>
     <button :class="[
         'inline-flex items-center justify-center',
-        'font-medium rounded-lg transition-colors duration-150 cursor-pointer',
+        'font-medium rounded-md transition-colors duration-150 cursor-pointer',
         'focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-accent/50',
         'disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none',
         active ? activeClasses : variantClasses,
@@ -64,11 +64,11 @@ const variantClasses = computed(() => {
     }
 
     const variants = {
-        primary: 'text-white bg-accent border border-accent hover:bg-accent-dark hover:border-accent-dark shadow-sm',
+        primary: 'text-white bg-[var(--primary-action)] border border-transparent hover:brightness-90',
         secondary: 'text-text-muted bg-transparent border border-transparent hover:bg-surface-hover hover:text-text-secondary',
         danger: 'text-white bg-red-500 border border-red-500 hover:bg-red-600 hover:border-red-600 shadow-sm',
         warning: 'text-white bg-amber-500 border border-amber-500 hover:bg-amber-600 hover:border-amber-600 shadow-sm',
-        info: 'text-white bg-accent border border-accent hover:bg-accent-dark hover:border-accent-dark shadow-sm'
+        info: 'text-white bg-[var(--primary-action)] border border-transparent hover:brightness-90'
     };
 
     return variants[props.variant] || variants.primary;
@@ -77,7 +77,7 @@ const variantClasses = computed(() => {
 const sizeClasses = computed(() => {
     const sizes = {
         small: 'min-h-8 px-2.5 py-1.5 text-xs gap-1.5',
-        regular: 'min-h-9 px-3.5 py-2 text-sm gap-2',
+        regular: 'min-h-9 px-3 py-1.5 text-sm gap-2',
         large: 'min-h-11 px-5 py-2.5 text-sm gap-2.5'
     };
 

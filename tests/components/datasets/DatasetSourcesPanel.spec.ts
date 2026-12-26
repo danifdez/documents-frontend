@@ -12,7 +12,7 @@ const dataset: Dataset = {
 };
 const resources = [
   { id: 1, title: 'Register of loans', name: 'register.pdf', mimeType: 'application/pdf' },
-  { id: 2, name: 'Transcribed letter', mimeType: 'text/markdown' },
+  { id: 2, name: 'Transcribed letter', mimeType: 'Text/Markdown; charset=utf-8' },
   { id: 3, title: 'Interview', mimeType: 'audio/wav' },
   { id: 4, title: 'Unclassified' },
 ];
@@ -39,12 +39,16 @@ describe('dataset resource source settings', () => {
   it('estimates rows for exact and prefix MIME filters and persists the selected source', async () => {
     const view = render(DatasetSourcesPanel, { props: { dataset } });
     await fireEvent.click(radio(/^All resources/));
-    expect(await screen.findByText('This will create 4 rows when extraction runs.')).toBeTruthy();
+    expect(await screen.findByText('4 matching sources. Existing rows will be reused.')).toBeTruthy();
     expect(api.get).toHaveBeenCalledExactlyOnceWith('/resources/project/9');
     await fireEvent.click(screen.getByRole('checkbox', { name: 'PDF' }));
-    expect(screen.getByText('This will create 1 row when extraction runs.')).toBeTruthy();
+    expect(screen.getByText('1 matching source. Existing rows will be reused.')).toBeTruthy();
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Text / Markdown' }));
-    expect(screen.getByText('This will create 2 rows when extraction runs.')).toBeTruthy();
+    expect(screen.getByText('2 matching sources. Existing rows will be reused.')).toBeTruthy();
+    const audio = screen.getByRole('checkbox', { name: 'Audio' });
+    await fireEvent.click(audio);
+    expect(screen.getByText('3 matching sources. Existing rows will be reused.')).toBeTruthy();
+    await fireEvent.click(audio);
     await fireEvent.click(save());
     expect(api.patch).toHaveBeenCalledExactlyOnceWith('/datasets/15', {
       sourceMode: 'project_resources', sourceConfig: { resourceTypeFilter: ['application/pdf', 'text/'] },
