@@ -1,4 +1,4 @@
-import type { IconName } from '../components/ui/AppIcon.vue';
+import type { IconName } from '../components/ui/appIconPaths';
 
 export interface Section {
   name: string;
