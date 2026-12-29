@@ -23,7 +23,7 @@
         <button class="icon-control" aria-label="Zoom out" :disabled="zoom <= 25" @click="zoom -= 25">
           −
         </button>
-        <button class="btn-secondary" aria-label="Fit image" @click="zoom = 100">
+        <button class="btn-secondary" :aria-label="zoom === 100 ? 'Fit image' : `${zoom}% zoom, reset to fit image`" @click="zoom = 100">
           {{ zoom === 100 ? 'Fit' : zoom + '%' }}
         </button>
         <button class="icon-control" aria-label="Zoom in" :disabled="zoom >= 400" @click="zoom += 25">
