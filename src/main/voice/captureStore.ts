@@ -289,19 +289,31 @@ function missingEvidence(
   return missing;
 }
 
+function assertLocalCaptureOpenAllowed(options: LocalCaptureOptions): void {
+  if (options.consent !== 'granted' || options.purpose !== 'evaluation' || !['audio/wav', 'audio/webm', 'audio/webm;codecs=opus', 'audio/ogg', 'audio/ogg;codecs=opus'].includes(options.mediaType)) throw new Error('Local capture consent required');
+  if (options.requestHash !== undefined && !/^sha256:[0-9a-f]{64}$/.test(options.requestHash)) throw new Error('Invalid capture request hash');
+}
+
+async function probeLocalCaptureDirectory(dir: string): Promise<void> {
+  try { await fsp.lstat(dir); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+}
+
+async function assertLocalCaptureCapacity(root: string, id: string): Promise<void> {
+  const names = await fsp.readdir(root);
+  if (!names.includes(id) && names.filter((name) => /^[0-9a-f-]{36}$/.test(name)).length >= CAPTURE_LIMITS.records) throw new Error('Local capture storage is full');
+}
+
 export class LocalCaptureStore {
   private readonly live = new Set<string>();
   constructor(private readonly root: () => string) {}
   async open(options: LocalCaptureOptions, identity: Record<string, unknown>): Promise<{ claimed: boolean; writer?: CaptureWriter; status: LocalCaptureSnapshot['status'] }> {
-    if (options.consent !== 'granted' || options.purpose !== 'evaluation' || !['audio/wav', 'audio/webm', 'audio/webm;codecs=opus', 'audio/ogg', 'audio/ogg;codecs=opus'].includes(options.mediaType)) throw new Error('Local capture consent required');
-    if (options.requestHash !== undefined && !/^sha256:[0-9a-f]{64}$/.test(options.requestHash)) throw new Error('Invalid capture request hash');
+    assertLocalCaptureOpenAllowed(options);
     const id = captureId(options.requestId);
     await directory(this.root(), true);
     const dir = path.join(this.root(), id);
-    try { await fsp.lstat(dir); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    const names = await fsp.readdir(this.root());
-    if (!names.includes(id) && names.filter((name) => /^[0-9a-f-]{36}$/.test(name)).length >= CAPTURE_LIMITS.records) throw new Error('Local capture storage is full');
+    await probeLocalCaptureDirectory(dir);
+    await assertLocalCaptureCapacity(this.root(), id);
     try { await fsp.mkdir(dir, { mode: 0o700 }); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
