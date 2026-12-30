@@ -392,9 +392,12 @@
                 <div class="flex items-center justify-between shrink-0 mb-2 px-1">
                     <Dropdown label="Inspector" menu-class-name="!left-0 !right-auto !z-40">
                         <template #trigger="{open}">
-                            <button type="button" class="btn-secondary" aria-label="Choose resource panel" :aria-expanded="open" aria-haspopup="menu">
-                                {{ inspectorLabels[viewSideBar] }} <span aria-hidden="true">⌄</span>
-                            </button>
+                            <div class="inline-flex items-center gap-2">
+                                <span class="text-sm text-text-secondary">{{ inspectorLabels[viewSideBar] }}</span>
+                                <button type="button" class="btn-secondary" :aria-expanded="open" aria-haspopup="menu">
+                                    Choose resource panel <span aria-hidden="true">⌄</span>
+                                </button>
+                            </div>
                         </template>
                         <DropdownItem v-for="id in inspectorOptions" :key="id" @click="selectInspector(id)">
                             <span class="flex justify-between gap-2"><span>{{inspectorLabels[id]}}</span>
