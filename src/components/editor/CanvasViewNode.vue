@@ -342,12 +342,17 @@ const stripHtml = (html: string) => {
     return tmp.textContent || tmp.innerText || '';
 };
 
+const firstNonEmpty = (values: Array<string | null | undefined>, fallback: string) => {
+    const found = values.find((value) => Boolean(value));
+    return found ?? fallback;
+};
+
 const getNodeLabel = (node: CanvasNode) => {
-    if (node.type === 'docRef') return node.data?.title || node.data?.sourceName || 'Document';
-    if (node.type === 'resourceRef') return node.data?.title || node.data?.resourceName || 'Resource';
-    if (node.type === 'image') return node.data?.caption || 'Image';
-    if (node.type === 'chart') return node.data?.chartName || 'Chart';
-    if (node.type === 'timeline') return node.data?.timelineName || 'Timeline';
+    if (node.type === 'docRef') return firstNonEmpty([node.data?.title, node.data?.sourceName], 'Document');
+    if (node.type === 'resourceRef') return firstNonEmpty([node.data?.title, node.data?.resourceName], 'Resource');
+    if (node.type === 'image') return firstNonEmpty([node.data?.caption], 'Image');
+    if (node.type === 'chart') return firstNonEmpty([node.data?.chartName], 'Chart');
+    if (node.type === 'timeline') return firstNonEmpty([node.data?.timelineName], 'Timeline');
     return node.type;
 };
 
