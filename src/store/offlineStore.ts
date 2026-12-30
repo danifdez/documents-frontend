@@ -203,6 +203,24 @@ export const useOfflineStore = defineStore('offline', () => {
     return new Set((await getAllPendingChanges(wsId)).map(c=>c.entityType+':'+c.entityId));
   }
 
+  function countBundleItems(items?: unknown[]): number {
+    return (items || []).length;
+  }
+
+  function savedCountsFor(bundle: OfflineBundle) {
+    return {
+      projects: bundle.project ? 1 : 0,
+      resources: countBundleItems(bundle.resources),
+      docs: countBundleItems(bundle.docs),
+      threads: countBundleItems(bundle.threads),
+      comments: countBundleItems(bundle.comments),
+      marks: countBundleItems(bundle.marks),
+      readingPoints: countBundleItems(bundle.readingPoints),
+      notes: countBundleItems(bundle.notes),
+      files: countBundleItems(bundle.files),
+    };
+  }
+
   async function makeAvailableOffline(type: 'resource' | 'thread' | 'project', id: number) {
     const wsId = getActiveWorkspaceId();
     const keys = offlineItemKeys.value;
@@ -237,19 +255,7 @@ export const useOfflineStore = defineStore('offline', () => {
     if (keys === offlineItemKeys.value) lastSyncTimestamp.value = now;
     await updateManifest(wsId, [...keys], now);
 
-    const savedCounts = {
-      projects: bundle.project ? 1 : 0,
-      resources: (bundle.resources || []).length,
-      docs: (bundle.docs || []).length,
-      threads: (bundle.threads || []).length,
-      comments: (bundle.comments || []).length,
-      marks: (bundle.marks || []).length,
-      readingPoints: (bundle.readingPoints || []).length,
-      notes: (bundle.notes || []).length,
-      files: (bundle.files || []).length,
-    };
-
-    return { excludedFiles: bundle.excludedFiles || [], savedCounts };
+    return { excludedFiles: bundle.excludedFiles || [], savedCounts: savedCountsFor(bundle) };
   }
 
   async function removeOffline(type: string, id: number) {
