@@ -245,6 +245,66 @@ export async function downloadComponent(
   await downloadComponentFromRelease(componentName, await loadReleaseManifest(), onProgress);
 }
 
+function logFallbackWarning(fallbackFrom: string | undefined): string | undefined {
+  if (!fallbackFrom) return undefined;
+  const warning = `This release has no ${fallbackFrom.toUpperCase()} AI engine for this system. Installing the CPU version.`;
+  console.warn(warning);
+  return warning;
+}
+
+function resolveReleaseUrl(manifestUrl: string | undefined, artifactFile: string): string | undefined {
+  return manifestUrl ? resolveArtifactUrl(manifestUrl, artifactFile) : undefined;
+}
+
+function reportInitialProgress(
+  onProgress: ((progress: DownloadProgress) => void) | undefined,
+  componentName: string,
+  artifactSize: number,
+  warning: string | undefined,
+): void {
+  if (!onProgress) return;
+  onProgress({
+    component: componentName,
+    downloaded: 0,
+    total: artifactSize,
+    percent: 0,
+    ...(warning ? { warning } : {}),
+  });
+}
+
+function createDownloadProgressReporter(
+  componentName: string,
+  onProgress: ((progress: DownloadProgress) => void) | undefined,
+): ((downloaded: number, total: number) => void) | undefined {
+  if (!onProgress) return undefined;
+  const report = onProgress;
+  return (downloaded, total) => {
+    const fraction = total > 0 ? downloaded / total : 0;
+    report({ component: componentName, downloaded, total, percent: Math.round(fraction * 50) });
+  };
+}
+
+function createExtractProgressReporter(
+  componentName: string,
+  artifactSize: number,
+  onProgress: ((progress: DownloadProgress) => void) | undefined,
+): (extractPercent: number) => void {
+  return (extractPercent) => {
+    if (onProgress) {
+      onProgress({
+        component: componentName,
+        downloaded: artifactSize,
+        total: artifactSize,
+        percent: 50 + Math.round(extractPercent / 2),
+      });
+    }
+  };
+}
+
+function resolveArtifactExtractor(artifact: ReleaseArtifact): typeof extractZip | typeof extractTarGz {
+  return artifact.file.endsWith('.zip') ? extractZip : extractTarGz;
+}
+
 async function downloadComponentFromRelease(
   componentName: string,
   release: LoadedReleaseManifest,
@@ -253,11 +313,8 @@ async function downloadComponentFromRelease(
   const { manifest, url: manifestUrl, localDirectory } = release;
   const target = getPlatformSuffix();
   const { component, variant, artifact, fallbackFrom } = selectReleaseArtifact(manifest, target, componentName);
-  const warning = fallbackFrom
-    ? `This release has no ${fallbackFrom.toUpperCase()} AI engine for this system. Installing the CPU version.`
-    : undefined;
-  if (warning) console.warn(warning);
-  const url = manifestUrl ? resolveArtifactUrl(manifestUrl, artifact.file) : undefined;
+  const warning = logFallbackWarning(fallbackFrom);
+  const url = resolveReleaseUrl(manifestUrl, artifact.file);
   const userData = app.getPath('userData');
   const baseDir = getComponentBase(userData, component);
   const installName = getInstallDirectoryName(component, artifact, variant);
@@ -265,27 +322,24 @@ async function downloadComponentFromRelease(
   const stagingDir = path.join(baseDir, `.${installName}.${Date.now()}.staging`);
   const tmpFile = path.join(app.getPath('temp'), `documents-download-${componentName}-${Date.now()}.partial`);
 
-  if (onProgress) {
-    onProgress({ component: componentName, downloaded: 0, total: artifact.size, percent: 0, ...(warning ? { warning } : {}) });
-  }
+  reportInitialProgress(onProgress, componentName, artifact.size, warning);
 
   fs.mkdirSync(baseDir, { recursive: true });
   try {
-    await fetchReleaseArtifact(localDirectory, url, artifact, tmpFile, onProgress && ((downloaded, total) => {
-      const fraction = total > 0 ? downloaded / total : 0;
-      onProgress({ component: componentName, downloaded, total, percent: Math.round(fraction * 50) });
-    }));
+    await fetchReleaseArtifact(
+      localDirectory,
+      url,
+      artifact,
+      tmpFile,
+      createDownloadProgressReporter(componentName, onProgress),
+    );
 
     const checksum = await sha256File(tmpFile);
     if (checksum !== artifact.sha256) throw new Error(`Checksum mismatch for ${componentName}`);
 
     fs.mkdirSync(stagingDir, { recursive: true });
-    const extract = artifact.file.endsWith('.zip') ? extractZip : extractTarGz;
-    await extract(tmpFile, stagingDir, (extractPercent) => {
-      if (onProgress) {
-        onProgress({ component: componentName, downloaded: artifact.size, total: artifact.size, percent: 50 + Math.round(extractPercent / 2) });
-      }
-    });
+    const extract = resolveArtifactExtractor(artifact);
+    await extract(tmpFile, stagingDir, createExtractProgressReporter(componentName, artifact.size, onProgress));
 
     normalizeExtraction(componentName, stagingDir);
     if (process.platform !== 'win32') {
