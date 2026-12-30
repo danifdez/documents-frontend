@@ -148,15 +148,23 @@ export class EmbeddedBackendService {
     fs.writeFileSync(this.getProcessStatePath(), JSON.stringify({ pid, backendPath }));
   }
 
-  async start(config: BackendConfig): Promise<void> {
-    if (this._running) return;
-
-    const backendPath = this.getBackendPath();
-    await this.stopVerifiedOrphan(backendPath);
+  private async resolveStartPort(config: BackendConfig): Promise<number> {
     const port = config.port ?? await findFreePort();
     if (config.port !== undefined && !await isPortAvailable(port)) {
       throw new Error(`Local API port ${port} is already in use. Choose a different port in Settings → Server.`);
     }
+    return port;
+  }
+
+  async start(config: BackendConfig): Promise<void> {
+    if (this._running) return;
+    await this.startConfigured(config);
+  }
+
+  private async startConfigured(config: BackendConfig): Promise<void> {
+    const backendPath = this.getBackendPath();
+    await this.stopVerifiedOrphan(backendPath);
+    const port = await this.resolveStartPort(config);
 
     fs.mkdirSync(config.storagePath, { recursive: true });
     const logDir = path.dirname(this.getLogPath());
