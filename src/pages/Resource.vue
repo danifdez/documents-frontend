@@ -1418,44 +1418,60 @@ const handleEntityMerged = (sourceEntityId: number, targetEntity: ResourceListEn
     }
 };
 
-const handleEntityHighlight = async (entity: ResourceListEntity) => {
-    const translations = entity.translations || {};
-    const aliases = entity.aliases || [];
-    const resLang = resource.value.language || 'en';
-
-    // Collect ALL possible names for this entity so we can match regardless of language
+const getHighlightEntityNames = (
+    entity: ResourceListEntity,
+    translations: NonNullable<ResourceListEntity['translations']>,
+    aliases: NonNullable<ResourceListEntity['aliases']>
+): string[] => {
     const allNames = new Set<string>();
 
-    // Always include the English name
     if (entity.name) allNames.add(entity.name);
 
-    // Include all translations
     for (const lang of Object.keys(translations)) {
         if (translations[lang]) allNames.add(translations[lang]);
     }
 
-    // Include all aliases
     for (const alias of aliases) {
         if (alias.value) allNames.add(alias.value);
     }
 
-    const allNamesArray = [...allNames].filter(n => n?.trim());
+    return [...allNames].filter(n => n?.trim());
+};
 
-    // For extracted content: prioritize resource language name, then all others as fallback
-    let primaryForExtracted = entity.name;
-    if (resLang !== 'en' && translations[resLang]) {
-        primaryForExtracted = translations[resLang];
+const getExtractedHighlightPrimaryName = (
+    entity: ResourceListEntity,
+    translations: NonNullable<ResourceListEntity['translations']>,
+    language: string
+): string => {
+    if (language !== 'en' && translations[language]) {
+        return translations[language];
     }
-    const extOthers = allNamesArray.filter(n => n !== primaryForExtracted);
+    return entity.name;
+};
 
-    // For translated content: prioritize target language name
-    let primaryForTranslated = entity.name;
+const getTranslatedHighlightPrimaryName = async (
+    entity: ResourceListEntity,
+    translations: NonNullable<ResourceListEntity['translations']>
+): Promise<string> => {
     try {
         const targetLang = await getLanguage();
         if (translations[targetLang]) {
-            primaryForTranslated = translations[targetLang];
+            return translations[targetLang];
         }
     } catch { /* use default */ }
+    return entity.name;
+};
+
+const handleEntityHighlight = async (entity: ResourceListEntity) => {
+    const translations = entity.translations || {};
+    const aliases = entity.aliases || [];
+    const resLang = resource.value.language || 'en';
+    const allNamesArray = getHighlightEntityNames(entity, translations, aliases);
+
+    const primaryForExtracted = getExtractedHighlightPrimaryName(entity, translations, resLang);
+    const extOthers = allNamesArray.filter(n => n !== primaryForExtracted);
+
+    const primaryForTranslated = await getTranslatedHighlightPrimaryName(entity, translations);
     const transOthers = allNamesArray.filter(n => n !== primaryForTranslated);
 
     if (extractedContent.value?.highlightEntity) {
