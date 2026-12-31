@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AssistantModal from '@/components/assistant/AssistantModal.vue';
+import { workspaceKey } from '@/services/workspaceScope';
 import type { Agent, CreateAgentPayload } from '@/types/Agent';
 import type { Assistant } from '@/types/Assistant';
 
@@ -29,12 +30,12 @@ const dialog = (name: string) => within(screen.getByRole('heading', { name }).pa
 let assistant: Assistant;
 let agents: Agent[];
 
-async function openModal() {
+async function openModal({ expand = true } = {}) {
   const view = render(AssistantModal, { props: { modelValue: false }, global: { plugins: [createPinia()] } });
   await view.rerender({ modelValue: true });
   await screen.findByPlaceholderText(/Message Research assistant/);
   expect(view.baseElement.querySelector('.assistant-modal-overlay.docked')).toBeTruthy();
-  await fireEvent.click(button('Expand assistant'));
+  if (expand) await fireEvent.click(button('Expand assistant'));
   return view;
 }
 
@@ -181,5 +182,48 @@ describe('assistant workspace dialog', () => {
     await fireEvent.click(button('Delete'));
     expect(api.delete).toHaveBeenCalledExactlyOnceWith('/agents/4');
     expect(await screen.findByText(/You don't have any agents yet/)).toBeTruthy();
+  });
+});
+
+describe('assistant docking', () => {
+  const dockKey = () => workspaceKey('assistant-dock');
+  const isBottomDock = () => Boolean(document.querySelector('.assistant-modal-overlay.docked.bottom-dock'));
+
+  function resize(width: number) {
+    vi.stubGlobal('innerWidth', width);
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  afterEach(() => localStorage.removeItem(dockKey()));
+
+  it('uses the bottom dock at 860px without overwriting a saved side preference', async () => {
+    localStorage.setItem(dockKey(), 'side');
+    resize(860);
+    await openModal({ expand: false });
+
+    expect(isBottomDock()).toBe(true);
+    const moveToSide = button('Move assistant to side');
+    expect(moveToSide.getAttribute('aria-disabled')).toBe('true');
+    await fireEvent.click(moveToSide);
+    expect(isBottomDock()).toBe(true);
+    expect(localStorage.getItem(dockKey())).toBe('side');
+  });
+
+  it('moves below on shrink and restores the preferred side dock on widening', async () => {
+    localStorage.setItem(dockKey(), 'side');
+    resize(861);
+    await openModal({ expand: false });
+    expect(isBottomDock()).toBe(false);
+    expect(button('Move assistant below').hasAttribute('aria-disabled')).toBe(false);
+
+    resize(860);
+    await waitFor(() => expect(isBottomDock()).toBe(true));
+
+    resize(861);
+    await waitFor(() => expect(isBottomDock()).toBe(false));
+    await fireEvent.click(button('Move assistant below'));
+    expect(isBottomDock()).toBe(true);
+    expect(button('Move assistant to side').hasAttribute('aria-disabled')).toBe(false);
+    expect(localStorage.getItem(dockKey())).toBe('bottom');
   });
 });

@@ -96,7 +96,10 @@
 
                             <button v-if="!expanded" class="icon-control" :aria-label="minimized?'Restore assistant':'Minimize assistant'"
                                 :title="minimized?'Restore assistant':'Minimize assistant'" @click="toggleMinimized">{{ minimized ? '▢' : '−' }}</button>
-                            <IconButton v-if="!expanded && !minimized" icon="split" :label="bottom?'Move assistant to side':'Move assistant below'" @click="switchDock" />
+                            <IconButton v-if="!expanded && !minimized" icon="split"
+                                :label="bottom ? 'Move assistant to side' : 'Move assistant below'"
+                                :reason="requiresBottomDock ? 'Widen the window to move the assistant to the side' : undefined"
+                                @click="switchDock" />
                             <IconButton icon="maximize" :label="expanded?'Dock assistant':'Expand assistant'" @click="expanded=!expanded;minimized=false;showNavigation=false"/>
                             <button @click="close"
                                 class="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors cursor-pointer"
@@ -156,7 +159,14 @@ import IconButton from '../ui/IconButton.vue';
 import { workspaceKey } from '../../services/workspaceScope';
 const expanded=ref(false);
 const minimized = ref(false);
-const bottom = ref(false);
+const SIDE_DOCK_BREAKPOINT = 860;
+const requiresBottomDock = ref(window.innerWidth <= SIDE_DOCK_BREAKPOINT);
+const preferredBottom = ref(false);
+const bottom = computed(() => requiresBottomDock.value || preferredBottom.value);
+
+function updateDockConstraint() {
+    requiresBottomDock.value = window.innerWidth <= SIDE_DOCK_BREAKPOINT;
+}
 const share = ref(30);
 const placementKey = () => workspaceKey('assistant-dock');
 function toggleMinimized(){
@@ -164,8 +174,8 @@ function toggleMinimized(){
     showNavigation.value = memoryOpen.value = workingFolderOpen.value = false;
 }
 function switchDock() {
-    bottom.value=!bottom.value;
-    try { localStorage.setItem(placementKey(),bottom.value?'bottom':'side'); } catch { /* Optional preference */ }
+    preferredBottom.value = !preferredBottom.value;
+    try { localStorage.setItem(placementKey(), preferredBottom.value ? 'bottom' : 'side'); } catch { /* Optional preference */ }
 }
 watch(share,value=>{
     try { localStorage.setItem(placementKey()+'-share',String(value)); } catch { /* Optional preference */ }
@@ -381,10 +391,11 @@ watch(
         showNavigation.value = false;
         if (v) {
             minimized.value=false;
-            bottom.value=!!document.querySelector('.workspace-grid > .tab-row ~ .tab-row') || window.innerWidth<900;
+            // Preserve the opening default when there is no saved workspace preference.
+            preferredBottom.value = !!document.querySelector('.workspace-grid > .tab-row ~ .tab-row') || window.innerWidth < 900;
             try {
                 const preference=localStorage.getItem(placementKey());
-                if (preference) bottom.value=preference==='bottom';
+                if (preference) preferredBottom.value = preference === 'bottom';
                 const size=Number(localStorage.getItem(placementKey()+'-share'));
                 share.value=size>=25 && size<=48 ? size : 30;
             } catch { /* Optional preference */ }
@@ -411,11 +422,13 @@ watch([share,()=>props.modelValue],([percent,open])=>{
 });
 
 onMounted(() => {
+    window.addEventListener('resize', updateDockConstraint);
     document.addEventListener('keydown', onKeydown);
 });
 
 onBeforeUnmount(() => {
     document.documentElement.style.removeProperty('--assistant-share');
+    window.removeEventListener('resize', updateDockConstraint);
     document.removeEventListener('keydown', onKeydown);
 });
 </script>

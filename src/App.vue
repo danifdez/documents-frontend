@@ -191,7 +191,7 @@ onMounted(async () => {
 body:has(.assistant-modal-overlay.docked:not(.bottom-dock):not(.minimized)) .workspace-content {
   margin-right:var(--assistant-panel-width);
 }
-body:has(.assistant-modal-overlay.docked.bottom-dock) .workspace-content {
+body:has(.assistant-modal-overlay.docked.bottom-dock:not(.minimized)) .workspace-content {
   margin-bottom:var(--assistant-bottom-height);
 }
 body .assistant-modal-overlay.docked.bottom-dock {
@@ -202,10 +202,6 @@ body .assistant-modal-overlay.docked.bottom-dock {
 }
 body:has(.assistant-modal-overlay.docked.minimized) .workspace-content {margin:0 0 50px;}
 body .assistant-modal-overlay.docked.minimized {inset:auto 0 0;width:100%;height:50px;}
-@media (max-width: 860px) {
-  body:has(.assistant-modal-overlay.docked:not(.minimized)) .workspace-content {margin:0 0 var(--assistant-bottom-height) !important;}
-  body .assistant-modal-overlay.docked:not(.minimized) {inset:auto 0 0;width:100%;height:var(--assistant-bottom-height);}
-}
 .docked .composer-bar { max-height:calc(100% - 48px); overflow:auto; }
 .bottom-dock .included-sources { display:flex; flex-wrap:wrap; gap:16px; }
 .bottom-dock .included-sources > div {max-width:100%;}
