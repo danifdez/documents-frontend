@@ -37,10 +37,10 @@
     <button v-if="error" class="text-red-600" @click="load">Unable to load some items. Retry</button>
     <div v-if="loading" role="status">Loading…</div>
     <div
-      v-if="dragging"
+      v-if="dragging && canMove && selectedFiles.length"
       class="max-h-60 overflow-y-auto border border-border rounded bg-surface-elevated py-1 text-xs"
     >
-      <p class="px-2 py-1 text-text-muted">Move {{ selected.length }} selected to</p>
+      <p class="px-2 py-1 text-text-muted">Move {{ selectedFiles.length }} selected to</p>
       <div
         v-for="destination in destinations"
         :key="destination.id"
@@ -57,7 +57,7 @@
         v-for="(file, index) in shownFiles"
         :key="file.path"
         class="file"
-        :draggable="canMove && !children"
+        :draggable="canMove"
         @dragstart="drag($event, file)"
         @dragend="clearActions"
         @keydown="shortcut($event, file, index)"
@@ -115,7 +115,7 @@
             Open beside · Alt+Enter
           </button>
           <button
-            v-if="canMove && !children"
+            v-if="canMove"
             class="px-3 py-2 hover:bg-surface-hover"
             @click="chooseMove(file)"
           >
@@ -164,15 +164,15 @@
         </button>
       </div>
     </details>
-    <button v-if="selected.length" class="btn-primary mt-2" :disabled="moving" @click="moveOpen = true">
-      Move {{ selected.length }} selected
+    <button v-if="canMove && selectedFiles.length" class="btn-primary mt-2" @click="moveOpen = true">
+      Move {{ selectedFiles.length }} selected
     </button>
     <template v-if="project">
       <MoveToThreadModal
         v-model="moveOpen"
         :threads="allThreads"
         :current-thread-id="threadId || null"
-        :item-name="selected.length + ' items'"
+        :item-name="selectedFiles.length + ' items'"
         @move="move"
       />
       <ThreadCreateModal
@@ -381,9 +381,21 @@ const listing = ref<HTMLElement>(),
   limit = ref(100),
   menu = ref(''),
   dragging = ref(false);
-const canMove = computed(() => !!threadId.value && !datasets.value && !moving.value);
+const canMove = computed(
+  () => !!threadId.value && !datasets.value && !children.value && !loading.value && !moving.value,
+);
 const details = computed(() => duplicateDetails(filtered.value));
 const shownFiles = computed(() => filtered.value.slice(0, limit.value));
+const selectedFiles = computed(() => {
+  const paths = new Set(selected.value);
+  return shownFiles.value.filter((file) => paths.has(file.path));
+});
+watch(children, (showSubthreads) => {
+  if (!showSubthreads) return;
+  selected.value = [];
+  moveOpen.value = false;
+  clearActions();
+});
 function clearActions() {
   menu.value = '';
   dragging.value = false;
@@ -428,13 +440,13 @@ watch(
   { immediate: true },
 );
 function chooseMove(file: FileItem) {
-  if (!canMove.value || children.value) return;
+  if (!canMove.value) return;
   menu.value = '';
   if (!selected.value.includes(file.path)) selected.value = [file.path];
   moveOpen.value = true;
 }
 function drag(event: DragEvent, file: FileItem) {
-  if (!canMove.value || children.value || !event.dataTransfer) {
+  if (!canMove.value || !event.dataTransfer) {
     event.preventDefault();
     return;
   }
@@ -450,12 +462,8 @@ const destinations = computed(() => [
   ...allThreads.value.filter((t) => t.id !== threadId.value),
 ]);
 function dropOn(event: DragEvent, id: number) {
-  if (
-    !dragging.value ||
-    !canMove.value ||
-    !selected.value.includes(event.dataTransfer?.getData('application/x-documents-items') || '')
-  )
-    return;
+  const path = event.dataTransfer?.getData('application/x-documents-items');
+  if (!dragging.value || !canMove.value || !selectedFiles.value.some((file) => file.path === path)) return;
   event.preventDefault();
   clearActions();
   void move(id || null);
@@ -483,11 +491,16 @@ async function shortcut(e: KeyboardEvent, file: FileItem, index: number) {
 }
 async function move(to: number | null) {
   if (moving.value) return;
+  const items = selectedFiles.value;
+  if (!canMove.value || !items.length) {
+    moveOpen.value = false;
+    return;
+  }
   moving.value = true;
   const failed: string[] = [];
   const moved: string[] = [];
   const request = generation;
-  for (const item of files.value.filter((f) => selected.value.includes(f.path))) {
+  for (const item of items) {
     if (request !== generation) break;
     try {
       await moveContent(item.icon, item.id, to);
@@ -500,7 +513,7 @@ async function move(to: number | null) {
   moveOpen.value = false;
   for (const path of moved) emit('moved', path, to);
   if (request !== generation) return;
-  selected.value = failed;
+  selected.value = selected.value.filter((path) => !moved.includes(path));
   if (failed.length) notice.error(failed.length === 1 ? '1 item could not be moved' : failed.length + ' items could not be moved');
   await load();
 }
