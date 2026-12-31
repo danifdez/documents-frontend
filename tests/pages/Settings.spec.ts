@@ -1,6 +1,9 @@
 import axios from 'axios';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import { createPinia } from 'pinia';
+import { defineComponent, h } from 'vue';
+import { usePendingWrites } from '@/composables/usePendingWrites';
+import { useProjectStore } from '@/store/projectStore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import Settings from '@/pages/Settings.vue';
@@ -54,8 +57,9 @@ function stubElectron() {
   return bridge;
 }
 
-async function openSettings({ nonAdmin = false, configure }: {
+async function openSettings({ nonAdmin = false, configure, guard }: {
   nonAdmin?: boolean;
+  guard?: () => Promise<boolean>;
   configure?: (bridge: ReturnType<typeof stubElectron>) => void;
 } = {}) {
   const bridge = stubElectron();
@@ -72,9 +76,13 @@ async function openSettings({ nonAdmin = false, configure }: {
   await workspaceStore.loadWorkspaces();
   if (nonAdmin) useAuthStore(pinia).authRequired = true;
   await router.push('/settings');
-  render(Settings, { global: { plugins: [router, pinia], stubs: { VoiceSettings: true } } });
+  const content = guard ? defineComponent({ setup() {
+    usePendingWrites(guard);
+    return () => h(Settings);
+  } }) : Settings;
+  render(content, { global: { plugins: [router, pinia], stubs: { VoiceSettings: true } } });
   await waitFor(() => expect((screen.getByLabelText('Font Size') as HTMLSelectElement).value).toBe('18'));
-  return { bridge, router, workspaceStore };
+  return { bridge, router, workspaceStore, projectStore: useProjectStore(pinia) };
 }
 
 beforeEach(() => {
@@ -115,18 +123,98 @@ describe('application settings', () => {
     expect(api.patch).not.toHaveBeenCalled();
   });
 
-  it('activates another workspace, resets the session and returns to projects', async () => {
-    const { bridge, router, workspaceStore } = await openSettings();
+  it('waits for writes before switching, then keeps the transition active until auth and navigation finish', async () => {
+    const writes = Promise.withResolvers<boolean>();
+    const guard = vi.fn(() => writes.promise);
+    const { bridge, router, workspaceStore, projectStore } = await openSettings({ guard });
+    const clearProject = vi.spyOn(projectStore, 'clearCurrentProject');
+    const auth = Promise.withResolvers<{ data: { authEnabled: boolean } }>();
+    api.get.mockReturnValueOnce(auth.promise);
+    const navigation = Promise.withResolvers<void>();
+    router.beforeEach(() => navigation.promise);
+
+    await fireEvent.click(button('Workspaces'));
+    await fireEvent.click(button('Switch'));
+    await fireEvent.click(button('Switch'));
+    expect(workspaceStore.activeWorkspaceId).toBe(server.id);
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(bridge.setActiveWorkspace).not.toHaveBeenCalledWith(backup.id);
+    expect(clearProject).not.toHaveBeenCalled();
+    expect(workspaceStore.changingSession).toBe(false);
+
+    writes.resolve(true);
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/auth/status'));
+    expect(workspaceStore.activeWorkspaceId).toBe(backup.id);
+    expect(bridge.setActiveWorkspace.mock.calls.filter(([id]) => id === backup.id)).toHaveLength(1);
+    expect(clearProject).toHaveBeenCalledTimes(1);
+    expect(setApiBaseUrl).toHaveBeenLastCalledWith(backup.url);
+    expect(reconnectSocket).toHaveBeenLastCalledWith(backup.url);
+    expect(workspaceStore.changingSession).toBe(true);
+    expect(router.currentRoute.value.path).toBe('/settings');
+
+    auth.resolve({ data: { authEnabled: false } });
+    await waitFor(() => expect(useAuthStore().initialized).toBe(true));
+    expect(workspaceStore.changingSession).toBe(true);
+    navigation.resolve();
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/'));
+    expect(workspaceStore.changingSession).toBe(false);
+  });
+
+  it('keeps the session and route when pending writes cannot finish', async () => {
+    const guard = vi.fn().mockResolvedValue(false);
+    const { bridge, router, workspaceStore, projectStore } = await openSettings({ guard });
+    const clearProject = vi.spyOn(projectStore, 'clearCurrentProject');
+    await fireEvent.click(button('Workspaces'));
+    await fireEvent.click(button('Switch'));
+
+    expect(workspaceStore.activeWorkspaceId).toBe(server.id);
+    expect(guard).toHaveBeenCalledOnce();
+    expect(bridge.setActiveWorkspace).not.toHaveBeenCalledWith(backup.id);
+    expect(clearProject).not.toHaveBeenCalled();
+    expect(api.get).not.toHaveBeenCalledWith('/auth/status');
+    expect(workspaceStore.changingSession).toBe(false);
+    expect(router.currentRoute.value.path).toBe('/settings');
+  });
+
+  it('does not remove the active connection if pending writes cannot finish', async () => {
+    const guard = vi.fn().mockResolvedValue(false);
+    const { bridge, router, workspaceStore } = await openSettings({ guard });
+    await fireEvent.click(button('Workspaces'));
+    const card = screen.getByText('Archives').closest<HTMLElement>('.rounded-xl')!;
+    await fireEvent.click(within(card).getByRole('button', { name: 'Remove' }));
+    await fireEvent.click(button('Remove connection'));
+
+    expect(guard).toHaveBeenCalledOnce();
+    expect(bridge.removeWorkspace).not.toHaveBeenCalled();
+    expect(workspaceStore.activeWorkspaceId).toBe(server.id);
+    expect(router.currentRoute.value.path).toBe('/settings');
+  });
+
+  it('removes the active connection and transitions to the remaining workspace after saving', async () => {
+    const writes = Promise.withResolvers<boolean>();
+    const guard = vi.fn(() => writes.promise);
+    const { bridge, router, workspaceStore } = await openSettings({ guard });
+    await fireEvent.click(button('Workspaces'));
+    const card = screen.getByText('Archives').closest<HTMLElement>('.rounded-xl')!;
+    await fireEvent.click(within(card).getByRole('button', { name: 'Remove' }));
+    await fireEvent.click(button('Remove connection'));
+    expect(bridge.removeWorkspace).not.toHaveBeenCalled();
+
+    writes.resolve(true);
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/'));
+    expect(bridge.removeWorkspace).toHaveBeenCalledExactlyOnceWith(server.id);
+    expect(workspaceStore.activeWorkspaceId).toBe(backup.id);
+    expect(api.get).toHaveBeenCalledWith('/auth/status');
+    expect(workspaceStore.changingSession).toBe(false);
+  });
+
+  it('can change the default workspace without switching sessions', async () => {
+    const { bridge, workspaceStore } = await openSettings();
     await fireEvent.click(button('Workspaces'));
     const libraryCard = screen.getByText('Library').closest<HTMLElement>('.rounded-xl')!;
     await fireEvent.click(within(libraryCard).getByRole('button', { name: 'Set default' }));
     expect(bridge.setDefaultWorkspace).toHaveBeenCalledWith(backup.id);
-    await fireEvent.click(within(libraryCard).getByRole('button', { name: 'Switch' }));
-    await waitFor(() => expect(router.currentRoute.value.path).toBe('/'));
-    expect(workspaceStore.activeWorkspaceId).toBe(backup.id);
-    expect(setApiBaseUrl).toHaveBeenLastCalledWith(backup.url);
-    expect(reconnectSocket).toHaveBeenLastCalledWith(backup.url);
-    expect(api.get).toHaveBeenCalledWith('/auth/status');
+    expect(workspaceStore.activeWorkspaceId).toBe(server.id);
   });
 
   it('shows a rejected local port change and clears the error on retry', async () => {

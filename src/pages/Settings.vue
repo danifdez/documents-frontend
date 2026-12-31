@@ -292,7 +292,7 @@
                         <span v-if="ws.type === 'local'" class="text-xs text-accent truncate">Local server</span>
                         <span v-else class="text-xs text-text-muted truncate">{{ ws.url }}</span>
                         <div class="flex gap-2 mt-1">
-                            <button v-if="ws.id !== workspaceStore.activeWorkspaceId" @click="switchToWorkspace(ws.id)"
+                            <button v-if="ws.id !== workspaceStore.activeWorkspaceId" @click="switchWorkspaceSession(ws.id)"
                                 class="text-xs text-accent hover:underline cursor-pointer">Switch</button>
                             <button v-if="ws.type !== 'local'" @click="editWorkspace(ws)"
                                 class="text-xs text-text-secondary hover:underline cursor-pointer">Edit</button>
@@ -645,10 +645,9 @@ import { useStandaloneManager, type ServiceKey } from '../composables/useStandal
 import { useExport } from '../services/export/useExport';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useAuthStore } from '../store/authStore';
-import { useProjectStore } from '../store/projectStore';
+import { useWorkspaceSession } from '../composables/useWorkspaceSession';
 import { useFeatureStore } from '../store/featureStore';
 import apiClient from '../services/api';
-import { useRouter } from 'vue-router';
 import { useNotification } from '../composables/useNotification';
 import ConfirmModal from '../components/ui/ConfirmModal.vue';
 import WorkspaceModal from '../components/WorkspaceModal.vue';
@@ -663,9 +662,8 @@ const { isElectron, getSettings, setSettings } = useElectronApi();
 const voiceLocalAvailable = isLocalEngineAvailable();
 const workspaceStore = useWorkspaceStore();
 const authStore = useAuthStore();
-const projectStore = useProjectStore();
+const { switchWorkspaceSession, removeWorkspaceConnection } = useWorkspaceSession();
 const featureStore = useFeatureStore();
-const router = useRouter();
 
 // ── Tabs ──
 type TabId = 'general' | 'application' | 'features' | 'workspaces' | 'server' | 'export';
@@ -696,26 +694,14 @@ async function handleWorkspaceSave(data: { name: string; url: string }) {
     }
 }
 
-async function switchToWorkspace(id: string) {
-    projectStore.clearCurrentProject();
-    await workspaceStore.switchWorkspace(id);
-    await authStore.checkAuthStatus();
-    router.push('/');
-}
-
 const notification=useNotification();
 const workspaceToRemove=ref<{name:string;id:string}|null>(null);
 async function deleteWorkspace() {
     const target=workspaceToRemove.value;
     workspaceToRemove.value=null;
     if(!target)return;
-    const active=target.id===workspaceStore.activeWorkspaceId;
     try {
-        await workspaceStore.removeWorkspace(target.id);
-        if(active){
-            await authStore.checkAuthStatus();
-            await router.push('/');
-        }
+        await removeWorkspaceConnection(target.id);
     } catch { notification.error('Could not remove the connection. Please try again.'); }
 }
 

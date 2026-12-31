@@ -47,20 +47,15 @@
 </template>
 
 <script setup lang="ts">
-import { finishPendingWrites } from "../composables/usePendingWrites";
+import { useWorkspaceSession } from '../composables/useWorkspaceSession';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { useWorkspaceStore } from '../store/workspaceStore';
-import { useAuthStore } from '../store/authStore';
-import { useProjectStore } from '../store/projectStore';
-import { useRouter } from 'vue-router';
 import WorkspaceModal from './WorkspaceModal.vue';
 
 defineProps<{ collapsed: boolean }>();
 
 const workspaceStore = useWorkspaceStore();
-const authStore = useAuthStore();
-const projectStore = useProjectStore();
-const router = useRouter();
+const { switchWorkspaceSession } = useWorkspaceSession();
 const open = ref(false);
 const showAddModal = ref(false);
 const dropdownRef = ref<HTMLElement | null>(null);
@@ -76,18 +71,7 @@ function formatUrl(url: string): string {
 
 async function selectWorkspace(id: string) {
   open.value = false;
-  if (id === workspaceStore.activeWorkspaceId) return;
-
-  if (workspaceStore.changingSession || !await finishPendingWrites()) return;
-  workspaceStore.changingSession = true;
-  try {
-    projectStore.clearCurrentProject();
-    await workspaceStore.switchWorkspace(id);
-    await authStore.checkAuthStatus();
-  } finally {
-    try { await router.replace('/'); }
-    finally { workspaceStore.changingSession = false; }
-  }
+  await switchWorkspaceSession(id);
 }
 
 async function handleAdd(data: { name: string; url: string }) {
