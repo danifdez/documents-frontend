@@ -117,7 +117,7 @@
       "glob": "14.0.9"
     },
     "editorconfig": {
-      "minimatch": "11.0.19"
+      "minimatch": "11.0.31"
     }
   }
 }
