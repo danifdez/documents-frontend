@@ -12,7 +12,7 @@
   <div v-if="warning" role="status" class="result mt-2 flex gap-2">
     <AppIcon name="warning" class="text-amber-600 dark:text-amber-400" />
     <div class="min-w-0 flex-1 text-sm">
-      <strong>{{ unavailable.length ? 'Source unavailable' : 'Request interrupted' }}</strong>
+      <strong>{{ unavailable.length ? 'Source unavailable' : 'Could not complete the response' }}</strong>
       <p class="mt-1 break-words">{{ warning }}</p>
       <ReplyActions v-if="retry" :conversation="conversation" :reply="content" :retry="retry"
         :missing="unavailable" />
