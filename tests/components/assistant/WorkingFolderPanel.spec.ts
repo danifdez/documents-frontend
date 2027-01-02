@@ -114,6 +114,49 @@ describe('assistant working folder', () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Create text file' })).toBeNull());
   });
 
+  it.each([
+    { title: 'Create text file', submit: 'Create' },
+    { title: 'Edit ' + notes.filename, submit: 'Save' },
+  ])('keeps $title usable after reopening during a post-save refresh', async ({ title, submit }) => {
+    await openFolder();
+    const refresh = Promise.withResolvers<{ data: IndexedFile[] }>();
+    api.get.mockReturnValueOnce(refresh.promise);
+    await fireEvent.click(screen.getByTitle('Create text file'));
+    await fireEvent.update(field('Filename'), uploaded.filename);
+    await fireEvent.click(button('Create'));
+    await waitFor(() => expect(screen.queryByLabelText('Filename')).toBeNull());
+    expect(api.get.mock.calls).toEqual([[base], [base]]);
+
+    await fireEvent.click(screen.getByTitle(title));
+    await screen.findByLabelText('Content');
+    const submitButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /^(Create|Save|Saving…)$/ });
+    expect(submitButton().disabled).toBe(false);
+    refresh.resolve({ data: [...list, uploaded] });
+    await screen.findByTitle(uploaded.filename);
+    expect((button(submit) as HTMLButtonElement).disabled).toBe(false);
+    await fireEvent.click(button('Cancel'));
+    expect(screen.queryByLabelText('Filename')).toBeNull();
+  });
+
+  it('reports a post-save refresh failure on the file list without undoing the save', async () => {
+    await openFolder();
+    api.get.mockRejectedValueOnce(new Error('Index unavailable'));
+    await fireEvent.click(screen.getByTitle('Create text file'));
+    await fireEvent.update(field('Filename'), uploaded.filename);
+    await fireEvent.click(button('Create'));
+
+    const error = await screen.findByRole('alert');
+    expect(error.textContent).toContain('Index unavailable');
+    expect(screen.queryByLabelText('Filename')).toBeNull();
+    expect(screen.getByTitle(notes.filename)).toBeTruthy();
+
+    list.push(uploaded);
+    await fireEvent.click(screen.getByTitle('Rescan folder'));
+    await screen.findByTitle(uploaded.filename);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.post.mock.calls.map(([url]) => url)).toEqual([base, base + '/reconcile']);
+  });
+
   it('protects an external edit and lets the user keep a draft when cancelling close', async () => {
     await openFolder();
     await fireEvent.click(screen.getByTitle(`Edit ${notes.filename}`));

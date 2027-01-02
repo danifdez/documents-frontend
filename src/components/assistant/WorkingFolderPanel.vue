@@ -30,10 +30,12 @@
                 <div v-else-if="loading && files.length === 0" class="flex justify-center py-8">
                     <LoadingSpinner size="sm" />
                 </div>
-                <div v-else-if="files.length === 0 && uploads.length === 0"
+                <div v-else-if="!listError && files.length === 0 && uploads.length === 0"
                     class="px-4 py-8 text-center text-xs italic text-text-muted">
                     No files yet. Create a text file or drag and drop one here.
                 </div>
+
+                <p v-if="listError" role="alert" class="px-2 py-1 text-xs text-red-600">{{ listError }}</p>
 
                 <div v-for="upload in uploads" :key="upload.name"
                     class="flex items-center gap-2 rounded-lg border border-border bg-surface-elevated p-2.5">
@@ -163,6 +165,7 @@ defineEmits<{ (event: 'update:show', value: boolean): void }>();
 const api = useIndexedFiles();
 const files = ref<IndexedFile[]>([]);
 const loading = ref(false);
+const listError = ref('');
 const reconciling = ref(false);
 const dragging = ref(false);
 const deleting = ref(false);
@@ -192,6 +195,7 @@ const shellAvailable = computed(() => Boolean(window.shellOps));
 
 async function refresh() {
     const request = ++listing;
+    listError.value = '';
     if (!props.ownerType || props.ownerId === null || !hasFolder.value) {
         files.value = [];
         return;
@@ -200,6 +204,8 @@ async function refresh() {
     try {
         const rows = await api.list(props.ownerType, props.ownerId);
         if (request === listing) files.value = rows;
+    } catch (error: unknown) {
+        if (request === listing) listError.value = apiError(error, 'Could not refresh the file list');
     } finally {
         if (request === listing) loading.value = false;
     }
@@ -295,16 +301,17 @@ async function saveEditor() {
         if (revision !== request) return;
         original = null;
         editorMode.value = null;
-        await refresh();
     } catch (error: unknown) {
         if (revision !== request) return;
         editorError.value = apiError(
             error,
             editorMode.value === 'create' ? 'Could not create the file' : 'Could not save the file',
         );
+        return;
     } finally {
         if (revision === request) editorSaving.value = false;
     }
+    void refresh();
 }
 
 function onDragLeave(event: DragEvent) {
@@ -399,6 +406,7 @@ watch(
         editorLoading.value = editorSaving.value = loading.value = false;
         uploads.value = [];
         files.value = [];
+        listError.value = '';
         if (show) void refresh();
     },
     { immediate: true },
